@@ -295,7 +295,7 @@ def write_project(sheet, drawing, directory, evidence=None, *, native=False):
     index = directory / (sheet.name + ".eprj3")
     if native:
         from .audit import check_candidate
-        check_candidate(sheet, files, evidence)
+        check_candidate(sheet, drawing, files, sheet_name, evidence)
     else:
         from .source_review import review_source
         review_source(sheet, drawing, evidence)

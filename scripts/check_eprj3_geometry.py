@@ -1,4 +1,4 @@
-"""Audit EasyEDA folder sheets and their searchable, vector, default-colour PDF."""
+"""Audit EasyEDA folder sheets against the matching PyMuPDF preview or vector export."""
 import argparse
 from collections import Counter, defaultdict
 from itertools import combinations
@@ -132,7 +132,7 @@ def enclosing(points):
 
 
 def register(wires, paths, frame=None):
-    # Confirm exported geometry and page order by matching every wire segment.
+    # Confirm geometry and page order by matching every wire segment.
     native = [((a[0], -a[1]), (b[0], -b[1])) for _, _, a, b in wires]
     drawn = []
     for path in paths:

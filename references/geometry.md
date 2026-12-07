@@ -1,14 +1,14 @@
 # 嘉立创EDA文件夹工程的独立几何检查
 
-需要 Python 3 和 PyMuPDF。保存原生工程并以默认配色导出可搜索矢量 PDF 后，在技能目录下运行检查命令（将路径和位号替换为你的工程）：
+需要 Python 3.10 或更新版本以及 PyMuPDF。对同一版本的设计生成 PyMuPDF 预览和原生工程，在技能目录运行以下命令。也可使用兼容默认配色的可搜索矢量 PDF。PinGroups 示例的净距为 5。
 
 ```powershell
-python scripts/check_eprj3_geometry.py MyBoard/review/schematic.pdf --project MyBoard/MyBoard.eprj3 --group 1:R2,R3,R4 --output geometry.json
+python scripts/check_eprj3_geometry.py out/preview/PinGroups.pdf --project out/PinGroups/PinGroups.eprj3 --clearance 5 --group 1:R2,R3,R4 --output out/geometry.json
 ```
 
 `--group` 中的页码从 1 开始，工具会从工程索引解析 `.esch2` 图页；若导出 PDF 的页序不同，也可按 PDF 页序直接将 `.esch2` 路径作为位置参数传入，并保留 `--project` 校验页面覆盖完整性。
 
-检查器解析原生图页记录，把符号外接框转换到图纸坐标，使用图框自身的宽高与边框宽度，并通过全部导线线段将 PDF 坐标与原生坐标精确配准。每次修改后都应重新导出新鲜 PDF。
+检查器解析原生图页记录，把符号外接框转换到图纸坐标，使用图框自身的宽高与边框宽度，并通过全部导线线段将 PDF 坐标与原生坐标配准。设计修改后重新生成预览和工程。
 
 ## 检查规则
 

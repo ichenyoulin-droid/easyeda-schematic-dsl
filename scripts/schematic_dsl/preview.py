@@ -1,6 +1,6 @@
 """Render a resolved DSL sheet directly to a vector PDF preview via PyMuPDF."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 import os
 from pathlib import Path
 import tempfile
@@ -9,6 +9,7 @@ import pymupdf
 
 from .geometry import on_segment, plus, rotate
 from .library import records
+from .native import Writer, uid
 
 
 _DEFAULT_GRAPHIC = "#A00000"
@@ -90,7 +91,7 @@ def _draw_text(page, height, value, at, align="LEFT_BOTTOM", size=7, family=None
     page.insert_text((x, height - y), value, fontname=font, fontsize=size, color=rgb)
 
 
-def _draw_placement(page, height, w):
+def _draw_placement(page, height, w, captions):
     proto = w.part.proto
     _, lines = proto.source.docs[proto.symbol_id]
     parsed = list(records(lines))
@@ -168,17 +169,17 @@ def _draw_placement(page, height, w):
                 angle=w.angle,
             )
 
-    for key, t in w.captions().items():
-        fallback = _DESIGNATOR_COLOR if key == "Designator" else _LABEL_COLOR
+    for caption in captions:
+        fallback = _DESIGNATOR_COLOR if caption["key"] == "Designator" else _LABEL_COLOR
         _draw_text(
             page,
             height,
-            t.value,
-            t.at,
-            align=t.align,
-            size=t.size,
-            family=t.font,
-            color=t.color or fallback,
+            str(caption["value"]),
+            (caption["x"], caption["y"]),
+            align=caption["align"],
+            size=caption["fontSize"],
+            family=caption.get("fontFamily"),
+            color=caption.get("color") or fallback,
         )
 
 
@@ -209,8 +210,21 @@ def _junction_points(drawing):
     return sorted(dots)
 
 
-def render_pdf(sheet, drawing, path):
+def render_pdf(sheet, drawing, path, *, page_bytes=None):
     """Render the resolved drawing as a searchable, vector PDF preview."""
+    writer = Writer(sheet)
+    if page_bytes is None:
+        page_bytes = writer.sheet_bytes(drawing)
+    captions = defaultdict(list)
+    in_page = False
+    for header, body in records(page_bytes.decode("utf-8").splitlines()):
+        if header["type"] == "DOCHEAD":
+            in_page = body["docType"] == "SCH_PAGE"
+        if (in_page and header["type"] == "ATTR" and body.get("valueVisible")
+                and body.get("key") in {"Designator", "Name"}
+                and body.get("value") is not None):
+            captions[body["parentId"]].append(body)
+
     target = Path(path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     height = sheet.height
@@ -223,18 +237,9 @@ def render_pdf(sheet, drawing, path):
         f = sheet.frame
         inner = pymupdf.Rect(f.left, height - f.top, f.right, height - f.bottom)
         page.draw_rect(inner, color=frame_rgb, width=1.0)
-        _draw_text(
-            page,
-            height,
-            f"{sheet.name}  [grid={sheet.grid}, clearance={sheet.clearance:g}]",
-            (f.left, 3.5),
-            align="LEFT_BOTTOM",
-            size=5.5,
-            color=_DEFAULT_GRAPHIC,
-        )
-
         for key in sorted(drawing.placements):
-            _draw_placement(page, height, drawing.placements[key])
+            component_id = uid(writer.page, ("component", key))
+            _draw_placement(page, height, drawing.placements[key], captions[component_id])
 
         wire_rgb = _rgb(_WIRE_COLOR, _WIRE_COLOR)
         for wire in drawing.wires:

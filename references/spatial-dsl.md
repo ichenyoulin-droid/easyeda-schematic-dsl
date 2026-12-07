@@ -1,19 +1,17 @@
 # 用 Python 描述引脚、相对位置与分阶段输出
 
-`scripts/schematic_dsl` 可以先通过 PyMuPDF 秒级生成整页矢量 PDF 预览，满意后再无损生成嘉立创EDA单页文件夹工程。元件位号、引脚连接、位置和网络全部在同一个 Python 设计文件中定义。
+`scripts/schematic_dsl` 用 PyMuPDF 生成整页矢量 PDF 预览，再从同一份 Python 设计生成嘉立创EDA单页文件夹工程。元件位号、引脚连接、位置和网络都在设计文件中定义。
 
 ## 运行样例
 
 直接运行设计脚本即可，无需手动配置环境变量。Windows x64 的标准 CPython 3.14 会自动启用随包分发的 Cython C 求解扩展来加速高密度图纸布局求解，缺少匹配扩展的环境会自动回退至纯 Python 实现。维护者在 Windows 更新求解源码后，可用 Cython 3 和 MinGW GCC 运行 `python scripts/build_resolver.py` 重新生成扩展。
 
-在本技能目录执行以下命令。日常离线迭代与 `preview_pdf()` 仅需 Python 3.10+ 和 PyMuPDF；仅当需要将单个 `SymbolCanvas` 画到独立 ReportLab PDF 时才额外需要 ReportLab；最后阶段执行 `native=True` 导出时需支持命令行的嘉立创EDA专业版和 Chrome/Edge（可用 `LCEDA_PRO_CLI` 与 `SCHEMATIC_CHROME` 指定路径）。
+在技能目录运行以下命令。预览、生成工程和独立几何检查使用 Python 3.10+ 和 PyMuPDF。预览与工程使用不同输出目录，避免首次预览生成的报告目录占用工程路径。单个符号用 `SymbolCanvas.drawOn()` 绘制时需要 ReportLab。只有使用 `native=True` 向客户端导出 Protel2 网表时才需要嘉立创EDA命令行，可用 `LCEDA_PRO_CLI` 指定路径。
 
 ```powershell
-# 阶段 1：先输出矢量 PDF 预览（无需嘉立创客户端，直接吃 C 加速和源几何检查）
-python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 D:/temp/PinGroups-demo --preview-pdf D:/temp/PinGroups-demo/preview.pdf
-
-# 阶段 2：确认满意后，直接生成嘉立创EDA工程（加 --native 同步触发客户端网表与 PDF 复核）
-python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 D:/temp/PinGroups-demo --native
+python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 out/preview --preview-pdf out/preview/PinGroups.pdf
+python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 out/PinGroups
+python scripts/check_eprj3_geometry.py out/preview/PinGroups.pdf --project out/PinGroups/PinGroups.eprj3 --clearance 5 --output out/geometry.json
 ```
 
 第二条命令会在输出目录生成可用嘉立创EDA打开的 `PinGroups.eprj3`。[完整示例代码](../examples/spatial_dsl.py)
@@ -40,8 +38,8 @@ sheet.rows_at_pins([(u1["PB1"], r2), (u1["NRST"], r3)], side=RIGHT).shared_rail(
 # 阶段 1：快速导出 PDF 预览（同时向 review_dir 写入 source-geometry.json）
 sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 
-# 阶段 2：看图满意后导出嘉立创工程（native=True 时写入客户端 schematic.pdf / schematic.net / geometry.json）
-# sheet.write("out/project", review_dir="out/review", native=True)
+# 导出同一份设计。加 native=True 时，同时复核预览和嘉立创EDA实际导出的网表。
+# sheet.write("out/project", review_dir="out/review")
 ```
 
 - **坐标系与默认参数**：每单位为 10 mil，Y 轴向上。`Sheet(...)` 默认 `grid=2`、`clearance=2`（20 mil 网格与最小净距）。`place()` 的坐标和 `wire(..., via=...)` 的折点须落在 `grid` 倍数上；如果习惯使用尾数为 5 的 50 mil 坐标，初始化时传 `grid=5`（或 `grid=1`）即可。
@@ -73,8 +71,7 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 `sheet.expected_nets()` 返回声明中的每个网名和物理引脚集合。用嘉立创EDA导出 Protel2 网表后，可交给 `verify_protel2(sheet, path)` 校验一致性。
 
 ```powershell
-python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 D:/temp/PinGroups-demo --verify-netlist examples/PinGroups.net
-python -m unittest discover -s tests
+python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 out/PinGroups --verify-netlist examples/PinGroups.net
 ```
 
 调整元件位置后重跑脚本即可同步更新预览与工程。[几何检查命令和报告说明](geometry.md)
