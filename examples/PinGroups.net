@@ -1,0 +1,319 @@
+PROTEL NETLIST 2.0
+[
+DESIGNATOR
+R4
+FOOTPRINT
+R0603
+PARTTYPE
+RES
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+R4
+Device
+RES
+PCB Layer
+Default
+Symbol
+RES
+Unique ID
+gge4cc36876b2ec976a
+Reuse Block
+
+Relevance
+[]
+Name
+10k
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+U1
+FOOTPRINT
+TSSOP-20_L6.5-W4.4-P0.65-LS6.4-BL
+PARTTYPE
+STM32F030F4P6
+DESCRIPTION
+CPU内核:ARM Cortex-M0;CPU最大主频:48MHz;CPU位数:32 Bit;
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Device
+STM32F030F4P6
+PCB Layer
+Default
+Symbol
+STM32F030F4P6
+Designator
+U1
+Voltage - Supply
+2.4V~3.6V
+Unique ID
+gge70f6fcf10617e8d4
+Supplier Part
+C32908
+Supplier Footprint
+TSSOP-20
+Supplier
+LCSC
+Reuse Block
+
+RAM Size
+4KB
+Program Storage Size
+16KB
+Program Memory Type
+FLASH
+Oscillator Type
+内置
+Operating Temperature
+-40℃~+85℃
+Number of I/O
+15
+Name
+STM32F030F4P6
+Manufacturer Part
+STM32F030F4P6
+Manufacturer
+ST(意法半导体)
+LCSC Part Name
+主流ARM Cortex-M0超值系列MCU，具有16 KB Flash和48 MHz CPU
+JLCPCB Part Class
+Extended Part
+Group ID
+
+EEPROM
+-
+Description
+CPU内核:ARM Cortex-M0;CPU最大主频:48MHz;CPU位数:32 Bit;
+Datasheet
+https://item.szlcsc.com/datasheet/STM32F030F4P6/33873.html
+Core Size
+32 Bit
+Channel ID
+
+CPU Maximum Speed
+48MHz
+CPU Core
+ARM Cortex-M0
+ADC (Bit)
+12bit
+3D Model Title
+TSSOP-20_L6.5-W4.4-H1.0-LS6.4-P0.65
+
+*
+]
+[
+DESIGNATOR
+R2
+FOOTPRINT
+R0603
+PARTTYPE
+RES
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+R2
+Device
+RES
+PCB Layer
+Default
+Symbol
+RES
+Unique ID
+gge984a3ced7d82abf8
+Reuse Block
+
+Relevance
+[]
+Name
+10k
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+C9
+FOOTPRINT
+C0603
+PARTTYPE
+CAP
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+C9
+Device
+CAP
+PCB Layer
+Default
+Symbol
+CAP
+Unique ID
+gge6366c9afd05b9734
+Reuse Block
+
+Relevance
+[]
+Name
+1uF
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+R3
+FOOTPRINT
+R0603
+PARTTYPE
+RES
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+R3
+Device
+RES
+PCB Layer
+Default
+Symbol
+RES
+Unique ID
+ggeb262dd9bfa7274f6
+Reuse Block
+
+Relevance
+[]
+Name
+10k
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+[
+DESIGNATOR
+C8
+FOOTPRINT
+C0603
+PARTTYPE
+CAP
+DESCRIPTION
+
+Component Kind
+Standard
+Add into BOM
+yes
+Convert to PCB
+yes
+Designator
+C8
+Device
+CAP
+PCB Layer
+Default
+Symbol
+CAP
+Unique ID
+gge7b05202db9f151f9
+Reuse Block
+
+Relevance
+[]
+Name
+100nF
+Group ID
+
+Channel ID
+
+Description
+
+
+*
+]
+(
+3V3 
+R4-2 RES-2 Input   
+U1-16 STM32F030F4P6-VDD Passive 
+R2-2 RES-2 Input   
+R3-2 RES-2 Input   
+C8-1 CAP-1 Input   
+)
+(
+RESET_N 
+R4-1 RES-1 Input   
+U1-4 STM32F030F4P6-NRST Passive 
+)
+(
+SENSE 
+U1-6 STM32F030F4P6-PA0 Passive 
+)
+(
+KEY 
+U1-14 STM32F030F4P6-PB1 Passive 
+R2-1 RES-1 Input   
+)
+(
+MODE 
+U1-2 STM32F030F4P6-PF0-OSC_IN(PF0) Passive 
+R3-1 RES-1 Input   
+)
+(
+VDDA33 
+U1-5 STM32F030F4P6-VDDA Passive 
+C9-1 CAP-1 Input   
+)
+(
+GND 
+U1-15 STM32F030F4P6-VSS Passive 
+C9-2 CAP-2 Input   
+C8-2 CAP-2 Input   
+)

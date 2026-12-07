@@ -1,0 +1,20 @@
+{
+  "pitch": null,
+  "vertical_weight": 1.0,
+  "lead_base_p": 6.0,
+  "body_factor": 0.5,
+  "body_exponent": 1.0,
+  "bend_cost_p": 2.0,
+  "cross_cost_p": 3.0,
+  "trace_cost_p": 12.0,
+  "long_run_p": 8.0,
+  "corridor_min_p": 6.0,
+  "corridor_radius_p": 1.5,
+  "corridor_fraction": 0.75,
+  "slack_min_p": 2.0,
+  "slack_fraction": 0.35,
+  "loop_area_p2": 40.0,
+  "loop_void": 0.75,
+  "asymmetry": 3.0,
+  "locked_refs": []
+}

@@ -1,0 +1,334 @@
+"""Publish one deterministically generated schematic page in an EasyEDA folder project."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from .library import records
+
+
+def compact(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def uid(*keys):
+    return hashlib.sha256(compact(keys).encode()).hexdigest()[:16]
+
+
+def record(kind, ticket, body, rid=None):
+    head = {"type": kind, "ticket": ticket}
+    if rid is not None:
+        head["id"] = rid
+    return compact(head) + "||" + compact(body) + "|"
+
+
+# A reproducible build timestamp. The desktop client manages subsequent edit times.
+STAMP = 1704067200000
+
+
+class Writer:
+    def __init__(self, sheet):
+        self.sheet = sheet
+        self.owner = uid("author", sheet.name) + uid("owner", sheet.name)
+        self.client = hashlib.md5(self.owner.encode()).hexdigest()[:16]
+        self.board = uid(sheet.name, "board")
+        self.sch = uid(sheet.name, "schematic")
+        self.page = uid(sheet.name, "page")
+        self.library_docs = {}
+        self.rows = []
+        self.ids = set()
+
+    def header(self, kind, doc, ticket):
+        return record(
+            "DOCHEAD",
+            ticket,
+            dict(
+                docType=kind,
+                client=self.client,
+                uuid=doc,
+                updateTime=STAMP,
+                version=str(STAMP),
+                editVersion="2.3.0",
+                user={},
+            ),
+        )
+
+    def embed(self, source, ids):
+        for doc in filter(None, ids):
+            head, lines = source.docs[doc]
+            updated = dict(head, client=self.client)
+            first = next(records(lines[:1]))[0]
+            content = [compact(first) + "||" + compact(updated) + "|", *lines[1:]]
+            if doc in self.library_docs:
+                previous = self.library_docs[doc]
+                old_head = next(records(previous[:1]))[1]
+                bookkeeping = {"client", "user", "updateTime"}
+                if previous[1:] != content[1:] or any(
+                    old_head.get(k) != updated.get(k)
+                    for k in (old_head.keys() | updated.keys()) - bookkeeping
+                ):
+                    raise ValueError(f"Conflicting embedded library definition {doc}")
+                continue
+            self.library_docs[doc] = content
+
+    def add(self, kind, key, body):
+        rid = uid(self.page, key)
+        if rid in self.ids:
+            raise ValueError(f"Duplicate generated record {key}")
+        self.ids.add(rid)
+        # A ticket is an edit revision shared by records, not an array index.
+        self.rows.append(record(kind, 2, body, rid))
+        return rid
+
+    def instance(self, key, body, attrs, updates):
+        rid = self.add("COMPONENT", ("component", key), body)
+        for name in sorted(attrs.keys() | updates.keys()):
+            a = dict(attrs.get(name, {}), key=name, parentId=rid)
+            a.update(updates.get(name, {}))
+            self.add("ATTR", ("attr", key, name), a)
+
+    def frame(self):
+        lib = self.sheet.library
+        if not lib.frame:
+            raise ValueError("A native sheet with a drawing frame is required as the library")
+        comp, attrs = lib.frame
+        self.embed(lib, [attrs[k]["value"] for k in ("Symbol", "Device")])
+        name = self.sheet.name
+        values = {
+            "Width": str(self.sheet.width),
+            "Height": str(self.sheet.height),
+            "Title Block": "0",
+            "@Project Name": name,
+            "@Schematic Name": "Circuit",
+            "@Page Name": "P1",
+            "@Board Name": "Board1",
+            "@Page No": "1",
+            "@Page Count": "1",
+        }
+        self.instance(
+            "$frame",
+            dict(comp, x=0, y=0, rotation=0, isMirror=False),
+            attrs,
+            {k: {"value": v} for k, v in values.items()},
+        )
+
+    def component(self, w):
+        p = w.part
+        proto = p.proto
+        self.embed(proto.source, (proto.symbol_id, proto.device_id, proto.footprint_id))
+        body = dict(
+            proto.component,
+            x=w.at[0],
+            y=w.at[1],
+            rotation=w.angle % 360,
+            isMirror=False,
+            partId=proto.unit_id,
+            zIndex=20,
+        )
+        updates = {}
+        # Reposition inherited visible fields; pin-specific customizations belong
+        # to the donor instance and are intentionally not copied to a new instance.
+        for k, a in proto.attrs.items():
+            if a.get("keyVisible") or a.get("valueVisible"):
+                updates[k] = {"keyVisible": False, "valueVisible": False}
+        if not w.power:
+            updates["Unique ID"] = {"value": "gge" + uid(self.page, p.ref)}
+            for key, value in (("Designator", p.ref), ("Name", p.value)):
+                updates[key] = dict(value=value, keyVisible=False, valueVisible=False)
+        else:
+            updates["Global Net Name"] = {
+                "value": p.value,
+                "keyVisible": False,
+                "valueVisible": False,
+            }
+        for k, t in w.captions().items():
+            updates[k] = dict(
+                value=t.value,
+                x=t.at[0],
+                y=t.at[1],
+                rotation=0,
+                align=t.align,
+                fontSize=t.size,
+                keyVisible=False,
+                valueVisible=True,
+            )
+            if t.font is not None:
+                updates[k]["fontFamily"] = t.font
+            if t.color is not None:
+                updates[k]["color"] = t.color
+        self.instance(p.ref, body, proto.attrs, updates)
+
+    def sheet_bytes(self, drawing):
+        self.frame()
+        for key in sorted(drawing.placements):
+            self.component(drawing.placements[key])
+        for region in drawing.regions():
+            wires = sorted(region, key=lambda w: w.key)
+            points = {p for w in wires for p in w.points}
+            wid = self.add(
+                "WIRE", ("wire", wires[0].key), dict(groupId="", locked=False, zIndex=10)
+            )
+            for wire in wires:
+                for i, (a, b, _) in enumerate(wire.segments()):
+                    self.add(
+                        "LINE",
+                        ("segment", wire.key, i),
+                        dict(
+                            startX=a[0],
+                            startY=a[1],
+                            endX=b[0],
+                            endY=b[1],
+                            lineGroup=wid,
+                            strokeColor=None,
+                            strokeWidth=None,
+                            yAxisDirection="up",
+                        ),
+                    )
+            labels = [
+                (k, t)
+                for k, t in sorted(drawing.labels.items())
+                if t.at in points and t.value == wires[0].net.name
+            ]
+            # The folder importer needs a wire-owned NET for electrical identity.
+            # Ground-only regions obtain their name from the native power symbol.
+            for i, (key, t) in enumerate(labels):
+                self.add(
+                    "ATTR",
+                    ("label", key),
+                    dict(
+                        parentId=wid if i == 0 else "$$root",
+                        key="NET" if i == 0 else "_NETLABEL_",
+                        value=t.value,
+                        x=t.at[0],
+                        y=t.at[1],
+                        rotation=0,
+                        align=t.align,
+                        fontSize=t.size,
+                        keyVisible=False,
+                        valueVisible=True,
+                        zIndex=30,
+                        yAxisDirection="up",
+                    ),
+                )
+        embedded = [line for doc in sorted(self.library_docs) for line in self.library_docs[doc]]
+        meta = record("META", 1, dict(title="P1", schematic=self.sch, source="", zIndex=1), "META")
+        return (
+            "\n".join([*embedded, self.header("SCH_PAGE", self.page, 2), meta, *self.rows]) + "\n"
+        ).encode()
+
+    def scaffolding(self):
+        sch_info = dict(
+            uuid=self.sch,
+            name="Circuit",
+            board=self.board,
+            source="",
+            updateTime=STAMP,
+            version=str(STAMP),
+        )
+        page_info = dict(
+            uuid=self.page,
+            title="P1",
+            schematic_uuid=self.sch,
+            zIndex=1,
+            source="",
+            updateTime=STAMP,
+            version=str(STAMP),
+        )
+        profile = dict(
+            boards={self.board: dict(uuid=self.board, title="Board1", zIndex=1)},
+            schematics={self.sch: sch_info},
+            sheets={self.page: page_info},
+            pcbs={},
+            panels={},
+            blockSymbols={},
+            owner=dict(uuid=self.owner),
+            simSchematics={},
+            simulations={},
+        )
+        index = dict(
+            name=self.sheet.name,
+            owner_uuid=self.owner,
+            creator_uuid=self.owner,
+            modifier_uuid=self.owner,
+            created_at="2024-01-01 00:00:00",
+            updated_at="2024-01-01 00:00:00",
+            content="",
+            archive=False,
+            cbb_project=0,
+            thumb="",
+            ticket=1,
+            g_ticket=1,
+            boards=[],
+            block_symbol_attrs_groups={},
+            default_sheet="",
+            branch_uuid="",
+            pcb_count=0,
+            format="folder",
+            profile=profile,
+            config=dict(defaultSheet="", settings={}),
+        )
+        config = (
+            self.header("SCH", self.sch, 1)
+            + "\n"
+            + record(
+                "META", 1, dict(title="Circuit", source="", board=self.board, zIndex=None), "META"
+            )
+        )
+        return {
+            self.sheet.name + ".eprj3": (
+                json.dumps(index, indent=2, ensure_ascii=False) + "\n"
+            ).encode(),
+            "sch/Circuit/Circuit.ecfg": config.encode(),
+            "sch/Circuit/Circuit.evar": b"",
+        }
+
+
+def write_project(sheet, drawing, directory, evidence=None, *, native=False):
+    directory = Path(directory).resolve()
+    writer = Writer(sheet)
+    content = writer.sheet_bytes(drawing)
+    files = writer.scaffolding()
+    sheet_name = "sch/Circuit/P1.esch2"
+    files[sheet_name] = content
+    index = directory / (sheet.name + ".eprj3")
+    if native:
+        from .audit import check_candidate
+        check_candidate(sheet, files, evidence)
+    else:
+        from .source_review import review_source
+        review_source(sheet, drawing, evidence)
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    if not directory.exists():
+        with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
+            ready = Path(temp) / "project"
+            for name, data in files.items():
+                file = ready / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(data)
+            try:
+                ready.rename(directory)
+                return index
+            except OSError:
+                if not directory.exists():
+                    raise
+    # Generated projects keep a stable native sheet identity. Never overwrite
+    # another project's files, even when the directory has the same name.
+    if (
+        not index.is_file()
+        or writer.page not in json.loads(index.read_text("utf-8-sig"))["profile"]["sheets"]
+    ):
+        raise ValueError(f"Choose a new directory or an existing DSL output: {directory}")
+    target = directory / sheet_name
+    if target.resolve() == sheet.library.file:
+        raise ValueError("Use separate input library and output project paths")
+    if target.read_bytes() != content:
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
+            pending = Path(f.name)
+        try:
+            pending.write_bytes(content)
+            os.replace(pending, target)
+        finally:
+            pending.unlink(missing_ok=True)
+    return index
