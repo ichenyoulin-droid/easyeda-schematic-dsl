@@ -12,7 +12,7 @@
 
 ### 1. 一份源码，两阶段工作流
 - **阶段 1 — 秒级矢量 PDF 预览（`sheet.preview_pdf`）**：完整执行布局求解、硬性几何/净距检查、可读性告警分析，并用 PyMuPDF 秒级渲染可搜索矢量 PDF，迭代阶段无需启动嘉立创客户端或浏览器。
-- **阶段 2 — 无损导出嘉立创工程与核验（`sheet.write(..., native=True)`）**：原样源码直接生成可编辑的 `.eprj3` / `.esch2` 文件夹工程；开启 `native=True` 时自动调用嘉立创 CLI 导出 Protel2 网表（`verify_protel2` 逐引脚比对）并输出 `schematic.pdf` 与 `geometry.json`。
+- **阶段 2 — 无损导出嘉立创工程与核验（`sheet.write(..., native=True)`）**：原样源码直接生成可编辑的 `.eprj3` / `.esch2` 文件夹工程；开启 `native=True` 时自动调用嘉立创 CLI 导出 Protel2 网表（`verify_protel2` 逐引脚比对），指定 `review_dir` 可保存 `schematic.pdf`、`schematic.net`、`geometry.json` 和匿名网络映射 `net-map.json`。
 
 ### 2. ReportLab 风格的无损符号画布（`SymbolCanvas`）
 - 沿用熟悉的 ReportLab 绘图接口（`rect`、`circle`、`line`、`beginPath`、`draw*String`）精细绘制器件内部功能结构（如运放极性、DC-DC 方波图标、继电器线圈与触点、MCU 功能框图）。
@@ -25,7 +25,7 @@
 - **`rows_at_pins(...).shared_rail()`**：汇合同侧排阻/排容支路到公共母线；水平母线（`side=UP/DOWN`）默认把共享电源/地符号居中引出在导轨中点（`label_at=UP/DOWN`），也可传 `LEFT/RIGHT` 放两端。
 - **`wire(..., via=[...])` 与 `tap(pin, at=..., via=...)`**：支持指定折点连线，并可直接从芯片总线或母线中间 T 型引出上拉电阻、旁路电容或复位按键（自动拆段并绘制连接点）。
 - **干净的正交十字穿越**：允许不同网络的一横一竖导线在各自内部干净十字交叉（交叉点须远离折点、引脚、连接点与文字），让总线 + 排阻上拉无需再拆成悬空孤岛，同时继续严厉拦截异网端点碰线、平行贴线与同网无节点交叉。
-- **`local_nets()` / `style="local"` 与可旋转端点符号**：对局部点对点直连（如 `VRA1/VRA2` 旁路电容、晶振 `XI/XO`、电源 `SW` 节点）自动隐藏多余可见文字，同时保留隐藏 `NET` 属性供 PCB 网表使用；`ground()` 与 `power()` 支持 90°/180°/270° 旋转。
+- **`local_nets()` / `style="local"` 与可旋转端点符号**：对局部点对点直连（如 `VRA1/VRA2` 旁路电容、晶振 `XI/XO`、电源 `SW` 节点）导出匿名导线。嘉立创自动分配的网名可能随导出变化，PCB 需要固定网名时请使用 `sheet.nets()`。`ground()` 与 `power()` 支持 90°/180°/270° 旋转。
 
 ### 4. 双阶段几何检查与可读性审计
 - **Cython 预置加速**：Windows x64 标准 CPython 3.14 自动加载随包预编译的 `.pyd` C 扩展（`_use_c_resolver`），其余环境自动回退纯 Python 实现。
@@ -42,7 +42,7 @@ from schematic_dsl import DOWN, LEFT, RIGHT, UP, Library, Sheet, ground, power
 
 sheet = Sheet("BusAndLocal", Library(Path("assets/flags.esch2")), grid=5, clearance=5)
 cmd, dat0, v33, gnd = sheet.nets("SD_CMD", "SD_DAT0", "3V3", "GND")
-(sw,) = sheet.local_nets("SW_NODE")  # 局部直连隐藏图面网标，网表仍保留 SW_NODE
+(sw,) = sheet.local_nets("SW_NODE")  # 导出匿名导线，DSL 内仍用 SW_NODE
 
 # 器件定位、总线直连与 T 型上拉挂接
 sheet.wire(u1["CMD"], j1["CMD"])
@@ -83,6 +83,9 @@ python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 out/PinGr
 # 可选：调用嘉立创 CLI 同步导出 Protel2 网表与 PDF 复核
 # （需安装支持命令行的嘉立创EDA专业版和 Chrome/Edge，可用 LCEDA_PRO_CLI 指定路径）
 python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 out/PinGroups --native
+
+# 离线检查匿名导线、分段网络、跨页连接及错接识别
+python examples/check_local_nets.py
 
 # 对任意嘉立创工程与导出矢量 PDF 运行独立几何检查
 python scripts/check_eprj3_geometry.py out/preview/PinGroups.pdf --project out/PinGroups/PinGroups.eprj3 --clearance 5 --output out/geometry.json

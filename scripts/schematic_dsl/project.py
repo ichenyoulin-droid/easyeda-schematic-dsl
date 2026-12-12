@@ -1,6 +1,8 @@
 """An ordered set of schematic pages in one EasyEDA Circuit."""
 
 from collections import Counter
+from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 import re
 
@@ -44,7 +46,20 @@ class Project:
         self.expected_nets()
         evidence = {} if review_dir is not None else None
         try:
-            pairs = [(sheet, sheet.resolve()) for sheet in self.sheets]
+            counts = Counter(name for s in self.sheets for name in s.expected_nets())
+            pairs = []
+            for sheet in self.sheets:
+                # A local declaration can become a project link. Route it with
+                # normal label clearance without mutating the caller's Sheet.
+                replacements = {
+                    id(net): replace(net, style="label")
+                    for net in sheet._nets.values()
+                    if net.style == "local" and counts[net.name] > 1
+                }
+                if replacements:
+                    replacements[id(sheet.library)] = sheet.library
+                    sheet = deepcopy(sheet, replacements)
+                pairs.append((sheet, sheet.resolve()))
             result = action(pairs, evidence)
         except GeometryFailure as error:
             if review_dir is not None:

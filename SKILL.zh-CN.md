@@ -16,7 +16,7 @@
 
 1. **任何整页原理图都必须通过 `Sheet` 编写**：完整声明 `nets()`、`part(..., pins=...)`、`place()` 和连线原语（`stub()` / `branch()` / `rows_at_pins().shared_rail()` / `wire()`）。**严禁绕开 `Sheet` 直接用 ReportLab 写死坐标绘制整张原理图**；`SymbolCanvas.drawOn()` 仅限调试预览单个器件符号。
 2. **第一阶段（快速出 PDF 审阅）**：调用 `sheet.preview_pdf(path, review_dir=...)`。该接口完整求解布局（Windows x64 标准 CPython 3.14 自动加载随包 Cython C 扩展加速，缺少匹配扩展时自动回退纯 Python）、运行源几何检查，并用 PyMuPDF 秒级生成可搜索矢量 PDF。
-3. **第二阶段（确认满意后转嘉立创工程）**：设计代码一行无需重写，直接调用 `sheet.write(project_dir)` 导出工程（预览与报告放在首次导出的工程目录以外），并按图纸 `clearance` 值运行 `scripts/check_eprj3_geometry.py`。需要核对嘉立创EDA实际导出的网表和印刷几何时，使用 `write(project_dir, review_dir=..., native=True)`，保存已检查的 `schematic.pdf`、`schematic.net`（Protel2 网表）和 `geometry.json`。
+3. **第二阶段（确认满意后转嘉立创工程）**：设计代码一行无需重写，直接调用 `sheet.write(project_dir)` 导出工程（预览与报告放在首次导出的工程目录以外），并按图纸 `clearance` 值运行 `scripts/check_eprj3_geometry.py`。需要核对嘉立创EDA实际导出的网表和印刷几何时，使用 `write(project_dir, review_dir=..., native=True)`，保存已检查的 `schematic.pdf`、`schematic.net`（Protel2 网表）、`net-map.json`（本次导出的局部网名和引脚映射）和 `geometry.json`。
 
 ## 自绘器件符号与绘图风格
 
@@ -51,7 +51,7 @@
   - **严禁把同类型无源器件全堆到图面角落**（如把 `1V1`/`2V5`/`3V3` 去耦电容全甩到左上角当孤岛，或把连接器的 `VDD` 去耦放在 `SHIELD` 最底端）。每组去耦电容应紧贴所服务的芯片电源脚组或连接器 `VDD` 脚，并用 `branch()` 或同侧 `rows_at_pins().shared_rail()` 直接串联或紧邻成组。
   - **外围局部电路就近闭合，避免“半直连、半悬空 `stub`”**：晶振与负载电容紧贴 `XTAL` 引脚直连；`VRA`/`VREF` 旁路电容用 `branch()` 直接从对应引脚拉出；复位按键/阻容旁路/分压/上拉支路优先用 `tap(pin, at=..., via=...)` 直接 T 型挂接到同网导线节点上（或用同侧 `rows_at_pins([...], side=...).shared_rail(label(net))` 汇入同一节点），不要把按键或去耦支路拆成孤立悬空 `stub`。
   - **总线上的上拉/端接电阻不要悬停在平行长导线上方撞字**：检查器允许不同网络导线“干净的纯正交内部十字穿越”（交点须远离折点、引脚与连接点）；因此总线排阻上拉可直接排在总线上方，用 `tap()` 各自垂直下穿挂接到对应信号线并用 `rows_at_pins().shared_rail()` 汇接电源，或用 `rows_at_pins([(j1[pin], r_pu), ...], side=LEFT).shared_rail(vdd)` 并入连接器侧、主芯片侧用对齐 `stub()` 引出，禁止悬空 `stub` 撞字。
-- **网络端点样式**：网名决定电气连接，端点样式（`label()`、`power(..., rotation=...)`、`ground(..., rotation=...)`、`custom()`）只决定图上怎样读这个网。**对于整页只在这一处局部直连、无任何远端引用且引脚名已自明的节点（如 `VRA1/VRA2` 旁路电容、`TV_VRN/TV_VRP`、晶振 `XI/XO`、电源 `SW` 开关节点）**，使用 `sheet.local_nets(...)`（或 `style="local"`）声明，避免在短导线上印多余可见网标，同时仍为 PCB 网表保留隐藏 `NET` 属性。**禁止因为横向叠放的电容上下挤，就把 `GND` 退化成纯文字 `"GND"` 网标**——应优先用 `rows_at_pins(..., side=RIGHT/LEFT).shared_rail(ground(gnd))` 并到同一根竖直母线共用朝下的地符号，或用 `ground(gnd, rotation=90/270)` 将地符号打横；水平排阻/排容母线（`side=UP/DOWN`）默认把共享电源/地符号居中引出在导轨中点（`label_at=UP/DOWN`），不要偏放在角落顶到注释。任何样式均不得改变原网名、合并不同网络或掩盖电源域差异。
+- **网络端点样式**：网名决定电气连接，端点样式（`label()`、`power(..., rotation=...)`、`ground(..., rotation=...)`、`custom()`）只决定图上怎样读这个网。**对于整页只在这一处局部直连、无任何远端引用且引脚名已自明的节点（如 `VRA1/VRA2` 旁路电容、`TV_VRN/TV_VRP`、晶振 `XI/XO`、电源 `SW` 开关节点）**，使用 `sheet.local_nets(...)`（或 `style="local"`）声明，导出 `NET.value=""` 的匿名导线。非空网名设为隐藏后，客户端重开时仍可能显示。PCB 规则或外部工具依赖固定网名时使用 `sheet.nets(...)`。分段网、跨页网、显式标签和电源符号保留原名。**禁止因为横向叠放的电容上下挤，就把 `GND` 退化成纯文字 `"GND"` 网标**——应优先用 `rows_at_pins(..., side=RIGHT/LEFT).shared_rail(ground(gnd))` 并到同一根竖直母线共用朝下的地符号，或用 `ground(gnd, rotation=90/270)` 将地符号打横；水平排阻/排容母线（`side=UP/DOWN`）默认把共享电源/地符号居中引出在导轨中点（`label_at=UP/DOWN`），不要偏放在角落顶到注释。任何样式均不得改变原网名、合并不同网络或掩盖电源域差异。
 
 ## 复核与排错
 

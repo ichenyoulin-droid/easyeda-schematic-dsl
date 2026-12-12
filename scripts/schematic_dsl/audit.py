@@ -10,7 +10,7 @@ import tempfile
 
 from .diagnostics import GeometryFailure
 from .preview import render_pages
-from .verify import verify_protel2
+from .verify import _verify_protel2
 
 HERE = Path(__file__).resolve().parent
 
@@ -37,7 +37,9 @@ def run(args, directory, timeout=60):
 
 
 def editor(cli, directory, *args):
-    result = run([cli, *args], directory)
+    # A headless child can outlive "session close" and lock its cwd on Windows.
+    # All project and script paths are absolute.
+    result = run([cli, *args], directory.parent if os.name == "nt" else directory)
     for line in result.stdout.splitlines():
         if line.lstrip().startswith("{"):
             data = json.loads(line)
@@ -130,7 +132,8 @@ def check_candidate(design, pages, files, evidence=None):
         netlist = work / "page.net"
         netlist.write_text(export["netlist"], encoding="utf8")
         try:
-            verify_protel2(design, netlist)
+            anonymous = {name for writer, _, _ in pages for name in writer.anonymous}
+            _, mapping = _verify_protel2(design, netlist, anonymous)
         except ValueError as error:
             report["status"] = "FAIL"
             raise GeometryFailure(
@@ -140,5 +143,6 @@ def check_candidate(design, pages, files, evidence=None):
             evidence.update({
                 "schematic.pdf": pdf.read_bytes(),
                 "schematic.net": netlist.read_bytes(),
+                "net-map.json": (json.dumps(mapping, ensure_ascii=False, indent=2) + "\n").encode(),
                 "geometry.json": (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode(),
             })

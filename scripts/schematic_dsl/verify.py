@@ -1,6 +1,8 @@
 """Compare an exported EasyEDA Protel2 netlist with the DSL pin declarations."""
 
+from collections import Counter
 from pathlib import Path
+import re
 
 
 def read_protel2(path):
@@ -40,10 +42,41 @@ def read_protel2(path):
     return nets
 
 
+def _anonymous_candidates(design, missing):
+    """For a standalone check, reconstruct the label decisions only where needed."""
+    from .native import anonymous_nets
+
+    sheets = getattr(design, "sheets", (design,))
+    counts = Counter(name for sheet in sheets for name in sheet.expected_nets())
+    for sheet in sheets:
+        if any(n.style == "local" and n.name in missing and counts[n.name] == 1
+               for n in sheet._nets.values()):
+            yield from (name for name in anonymous_nets(sheet.resolve()) if counts[name] == 1)
+
+
 def verify_protel2(sheet, path):
-    """Compare one complete export with a Sheet or the union of all Project pins."""
+    """Return verified pins keyed by DSL name, including native anonymous wires."""
+    return _verify_protel2(sheet, path)[0]
+
+
+def _verify_protel2(sheet, path, anonymous=None):
     expected = {n: {f"{r}-{p}" for r, p in members} for n, members in sheet.expected_nets().items()}
     actual = read_protel2(path)
+    missing_names = expected.keys() - actual.keys()
+    if anonymous is None:
+        anonymous = set(_anonymous_candidates(sheet, missing_names)) if missing_names else set()
+
+    # Only consume native auto IDs with an exact pin set. Never borrow a
+    # declared net, even if its design name happens to look like an auto ID.
+    by_pins = {frozenset(actual[name]): name for name in actual.keys() - expected.keys()
+               if re.fullmatch(r"\$[0-9]+N[0-9]+", name)}
+    mapping = {}
+    for name in sorted(anonymous & missing_names):
+        auto = by_pins.pop(frozenset(expected[name]), None)
+        if auto is not None:
+            actual[name] = actual.pop(auto)
+            mapping[name] = {"native": auto, "pins": sorted(actual[name])}
+
     issues = []
     for net in sorted(expected.keys() | actual.keys()):
         if net not in actual:
@@ -57,4 +90,4 @@ def verify_protel2(sheet, path):
                 issues.append(f"{net}: missing {missing}, unexpected {extra}")
     if issues:
         raise ValueError("\n".join(issues))
-    return actual
+    return actual, mapping

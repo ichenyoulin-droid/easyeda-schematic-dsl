@@ -1,5 +1,6 @@
 """Publish deterministic schematic pages in one EasyEDA folder project."""
 
+from collections import Counter
 import hashlib
 import json
 import os
@@ -26,6 +27,15 @@ def record(kind, ticket, body, rid=None):
 
 # A reproducible build timestamp. The desktop client manages subsequent edit times.
 STAMP = 1704067200000
+
+
+def anonymous_nets(drawing):
+    """Only a single, physically joined region without a label or flag can lose its name."""
+    nets = Counter(region[0].net for region in drawing.regions())
+    named = {text.value for text in drawing.labels.values()}
+    named.update(p.part.value for p in drawing.placements.values() if p.power)
+    return {net.name for net, count in nets.items()
+            if net.style == "local" and count == 1 and net.name not in named}
 
 
 class Writer:
@@ -165,6 +175,7 @@ class Writer:
 
     def sheet_bytes(self, drawing):
         self.frame()
+        self.anonymous = anonymous_nets(drawing)
         for key in sorted(drawing.placements):
             self.component(drawing.placements[key])
         for region in drawing.regions():
@@ -194,15 +205,16 @@ class Writer:
                 for k, t in sorted(drawing.labels.items())
                 if t.at in points and t.value == wires[0].net.name
             ]
-            # The folder importer needs a wire-owned NET for electrical identity.
-            # Ground-only regions obtain their name from the native power symbol;
-            # local single-region nets keep a hidden NET attribute without visible text.
+            # EasyEDA can restore visibility on reopen. Match its unnamed wire
+            # record exactly, leaving the DSL name out of the native NET value.
             has_power = any(
                 w.power and w.part.value == wires[0].net.name and w.tip(p) in points
                 for w in drawing.placements.values()
                 for p in w.part.proto.pins.values()
             )
             if not labels and not has_power:
+                if wires[0].net.name not in self.anonymous:
+                    raise ValueError(f"Missing label or power flag for {wires[0].net.name}")
                 x, y = wires[0].points[0]
                 self.add(
                     "ATTR",
@@ -210,14 +222,14 @@ class Writer:
                     dict(
                         parentId=wid,
                         key="NET",
-                        value=wires[0].net.name,
+                        value="",
                         x=x,
                         y=y,
                         rotation=0,
                         align="LEFT_BOTTOM",
                         fontSize=7,
                         keyVisible=False,
-                        valueVisible=False,
+                        valueVisible=True,
                         zIndex=30,
                         yAxisDirection="up",
                     ),

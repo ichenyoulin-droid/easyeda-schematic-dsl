@@ -70,7 +70,7 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 | 外观 | 单个端点 | 网络样式 |
 |---|---|---|
 | 自动 | 使用网络默认值 | `"auto"`：常见地网名用多横线地，常见电源名用 T 形电源，其余用文字网标 |
-| 局部直连隐藏网标 | — | `"local"`（或 `sheet.local_nets(...)`）：全图仅此一处直连时不在导线上印可见网标，仅保留隐藏 `NET` 属性供网表识别；若拆成多处会自动恢复显示 |
+| 局部直连隐藏网标 | — | `"local"`（或 `sheet.local_nets(...)`）：全图仅此一处直连时不在导线上印可见网标，导出原生匿名导线（`NET.value=""`）。分段、跨页、显式标签和电源符号保留原名。PCB 规则需要固定网名时使用 `sheet.nets(...)` |
 | 线上的网名 | `label(net)` | `"label"` |
 | 向上的 T 形电源 | `power(net, rotation=0)` | `"power"`（支持 `rotation=90/180/270` 旋转） |
 | 向下的多横线地 | `ground(net, rotation=0)` | `"ground"`（垂直空间受限时可用 `rotation=90/270` 打横） |
@@ -79,6 +79,8 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 ## 复核
 
 `sheet.expected_nets()` 返回声明中的每个网名和物理引脚集合。用嘉立创EDA导出 Protel2 网表后，可交给 `verify_protel2(sheet, path)` 校验一致性。
+
+校验返回以 DSL 网名为键的引脚集合。只有匿名局部导线允许按完整引脚集合一一匹配 `$1N22` 这类自动编号，其余网络严格比对原名和引脚。指定 `native=True` 和 `review_dir` 后，`net-map.json` 以 DSL 网名为键，保存对应的 `native` 编号和排序后的 `pins`。编号可能随导出变化，映射文件与同次导出的 `schematic.net` 配套使用。
 
 ```powershell
 python examples/spatial_dsl.py examples/PinGroups/sch/Circuit/P1.esch2 out/PinGroups --verify-netlist examples/PinGroups.net
