@@ -149,7 +149,7 @@ def bad_intersection(line1, line2):
             and net1 == net2
             and next(iter(overlaps)) in {a, b}.intersection({c, d})
         )
-    if (a[0] == b[0]) != (c[0] == d[0]):
+    if net1 == net2 and (a[0] == b[0]) != (c[0] == d[0]):
         cross = (a[0], c[1]) if a[0] == b[0] else (c[0], a[1])
         return on_segment(cross, a, b) and on_segment(cross, c, d)
     return False

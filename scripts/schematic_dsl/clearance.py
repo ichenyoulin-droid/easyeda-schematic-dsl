@@ -136,6 +136,31 @@ def attached(a, b):
     return True
 
 
+def _clean_wire_crossing(a, b, gap, tolerance):
+    """Allow an interior perpendicular crossing of distinct nets clear of bends and junctions."""
+    if a.kind != "wire" or b.kind != "wire" or a.net == b.net:
+        return False
+    a_h = a.box[1] == a.box[3] and a.box[0] < a.box[2]
+    a_v = a.box[0] == a.box[2] and a.box[1] < a.box[3]
+    b_h = b.box[1] == b.box[3] and b.box[0] < b.box[2]
+    b_v = b.box[0] == b.box[2] and b.box[1] < b.box[3]
+    if a_h and b_v:
+        horiz, vert = a, b
+    elif a_v and b_h:
+        horiz, vert = b, a
+    else:
+        return False
+    vx, hy = vert.box[0], horiz.box[1]
+    if not (horiz.box[0] < vx < horiz.box[2] and vert.box[1] < hy < vert.box[3]):
+        return False
+    h_nodes = horiz.pins or ((horiz.box[0], hy), (horiz.box[2], hy))
+    v_nodes = vert.pins or ((vx, vert.box[1]), (vx, vert.box[3]))
+    return (
+        all(abs(vx - px) - vert.radius >= gap - tolerance for px, _ in h_nodes)
+        and all(abs(hy - py) - horiz.radius >= gap - tolerance for _, py in v_nodes)
+    )
+
+
 def violations(marks, gap, *, unit=1):
     marks = sorted(marks, key=lambda m: m.box[0] - m.radius)
     identify_stub_rows(marks)
@@ -156,5 +181,5 @@ def violations(marks, gap, *, unit=1):
                 too_close = edge <= row_gap + precision
             else:
                 too_close = edge < gap - tolerance
-            if too_close and not attached(a, b):
+            if too_close and not attached(a, b) and not _clean_wire_crossing(a, b, gap, tolerance):
                 yield a, b, max(0, edge)
