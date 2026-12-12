@@ -41,6 +41,7 @@ def read_protel2(path):
 
 
 def verify_protel2(sheet, path):
+    """Compare one complete export with a Sheet or the union of all Project pins."""
     expected = {n: {f"{r}-{p}" for r, p in members} for n, members in sheet.expected_nets().items()}
     actual = read_protel2(path)
     issues = []

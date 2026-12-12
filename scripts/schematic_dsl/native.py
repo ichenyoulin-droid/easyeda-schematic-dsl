@@ -1,4 +1,4 @@
-"""Publish one deterministically generated schematic page in an EasyEDA folder project."""
+"""Publish deterministic schematic pages in one EasyEDA folder project."""
 
 import hashlib
 import json
@@ -29,13 +29,17 @@ STAMP = 1704067200000
 
 
 class Writer:
-    def __init__(self, sheet):
+    def __init__(self, sheet, *, project_name=None, number=1, count=1):
         self.sheet = sheet
-        self.owner = uid("author", sheet.name) + uid("owner", sheet.name)
+        self.name = name = project_name or sheet.name
+        self.number, self.count = number, count
+        self.title = f"P{number}"
+        self.path = f"sch/Circuit/{self.title}.esch2"
+        self.owner = uid("author", name) + uid("owner", name)
         self.client = hashlib.md5(self.owner.encode()).hexdigest()[:16]
-        self.board = uid(sheet.name, "board")
-        self.sch = uid(sheet.name, "schematic")
-        self.page = uid(sheet.name, "page")
+        self.board = uid(name, "board")
+        self.sch = uid(name, "schematic")
+        self.page = uid(name, "page") if number == 1 else uid(name, "page", number)
         self.library_docs = {}
         self.rows = []
         self.ids = set()
@@ -95,17 +99,16 @@ class Writer:
             raise ValueError("A native sheet with a drawing frame is required as the library")
         comp, attrs = lib.frame
         self.embed(lib, [attrs[k]["value"] for k in ("Symbol", "Device")])
-        name = self.sheet.name
         values = {
             "Width": str(self.sheet.width),
             "Height": str(self.sheet.height),
             "Title Block": "0",
-            "@Project Name": name,
+            "@Project Name": self.name,
             "@Schematic Name": "Circuit",
-            "@Page Name": "P1",
+            "@Page Name": self.title,
             "@Board Name": "Board1",
-            "@Page No": "1",
-            "@Page Count": "1",
+            "@Page No": str(self.number),
+            "@Page Count": str(self.count),
         }
         self.instance(
             "$frame",
@@ -239,12 +242,13 @@ class Writer:
                     ),
                 )
         embedded = [line for doc in sorted(self.library_docs) for line in self.library_docs[doc]]
-        meta = record("META", 1, dict(title="P1", schematic=self.sch, source="", zIndex=1), "META")
+        meta = record("META", 1, dict(title=self.title, schematic=self.sch,
+                                      source="", zIndex=self.number), "META")
         return (
             "\n".join([*embedded, self.header("SCH_PAGE", self.page, 2), meta, *self.rows]) + "\n"
         ).encode()
 
-    def scaffolding(self):
+    def scaffolding(self, writers=None):
         sch_info = dict(
             uuid=self.sch,
             name="Circuit",
@@ -253,19 +257,19 @@ class Writer:
             updateTime=STAMP,
             version=str(STAMP),
         )
-        page_info = dict(
-            uuid=self.page,
-            title="P1",
+        sheets = {w.page: dict(
+            uuid=w.page,
+            title=w.title,
             schematic_uuid=self.sch,
-            zIndex=1,
+            zIndex=w.number,
             source="",
             updateTime=STAMP,
             version=str(STAMP),
-        )
+        ) for w in (writers or [self])}
         profile = dict(
             boards={self.board: dict(uuid=self.board, title="Board1", zIndex=1)},
             schematics={self.sch: sch_info},
-            sheets={self.page: page_info},
+            sheets=sheets,
             pcbs={},
             panels={},
             blockSymbols={},
@@ -274,7 +278,7 @@ class Writer:
             simulations={},
         )
         index = dict(
-            name=self.sheet.name,
+            name=self.name,
             owner_uuid=self.owner,
             creator_uuid=self.owner,
             modifier_uuid=self.owner,
@@ -303,7 +307,7 @@ class Writer:
             )
         )
         return {
-            self.sheet.name + ".eprj3": (
+            self.name + ".eprj3": (
                 json.dumps(index, indent=2, ensure_ascii=False) + "\n"
             ).encode(),
             "sch/Circuit/Circuit.ecfg": config.encode(),
@@ -311,20 +315,31 @@ class Writer:
         }
 
 
+def prepare_pages(name, pairs):
+    pages = []
+    for i, (sheet, drawing) in enumerate(pairs, 1):
+        writer = Writer(sheet, project_name=name, number=i, count=len(pairs))
+        pages.append((writer, drawing, writer.sheet_bytes(drawing)))
+    return pages
+
+
 def write_project(sheet, drawing, directory, evidence=None, *, native=False):
+    return publish(sheet, [(sheet, drawing)], directory, evidence, native=native)
+
+
+def publish(design, pairs, directory, evidence=None, *, native=False):
     directory = Path(directory).resolve()
-    writer = Writer(sheet)
-    content = writer.sheet_bytes(drawing)
-    files = writer.scaffolding()
-    sheet_name = "sch/Circuit/P1.esch2"
-    files[sheet_name] = content
-    index = directory / (sheet.name + ".eprj3")
+    pages = prepare_pages(design.name, pairs)
+    writers = [writer for writer, _, _ in pages]
+    files = writers[0].scaffolding(writers)
+    files.update({writer.path: content for writer, _, content in pages})
+    index = directory / (design.name + ".eprj3")
     if native:
         from .audit import check_candidate
-        check_candidate(sheet, drawing, files, sheet_name, evidence)
+        check_candidate(design, pages, files, evidence)
     else:
-        from .source_review import review_source
-        review_source(sheet, drawing, evidence)
+        from .source_review import review_pages
+        review_pages(pairs, evidence)
     directory.parent.mkdir(parents=True, exist_ok=True)
     if not directory.exists():
         with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
@@ -341,15 +356,21 @@ def write_project(sheet, drawing, directory, evidence=None, *, native=False):
                     raise
     # Generated projects keep a stable native sheet identity. Never overwrite
     # another project's files, even when the directory has the same name.
-    if (
-        not index.is_file()
-        or writer.page not in json.loads(index.read_text("utf-8-sig"))["profile"]["sheets"]
-    ):
+    existing = json.loads(index.read_text("utf-8-sig"))["profile"]["sheets"] if index.is_file() else {}
+    if (set(existing) != {w.page for w in writers}
+            or any(existing[w.page]["title"] != w.title
+                   or existing[w.page]["schematic_uuid"] != w.sch
+                   or existing[w.page]["zIndex"] != w.number for w in writers)):
         raise ValueError(f"Choose a new directory or an existing DSL output: {directory}")
-    target = directory / sheet_name
-    if target.resolve() == sheet.library.file:
-        raise ValueError("Use separate input library and output project paths")
-    if target.read_bytes() != content:
+    sources = {w.sheet.library.file for w in writers}
+    changes = {}
+    for writer, _, content in pages:
+        target = directory / writer.path
+        if target.resolve() in sources:
+            raise ValueError("Use separate input library and output project paths")
+        if target.read_bytes() != content:
+            changes[target] = content
+    for target, content in changes.items():
         with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as f:
             pending = Path(f.name)
         try:

@@ -63,6 +63,10 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 
 ---
 
+## Multiple pages
+
+Keep simple designs on a single `Sheet`. Split dense circuits by function instead of squeezing them onto A4. [Project API](references/guide.en.md#multiple-pages) combines pages into one vector PDF, one editable project and one verified Protel2 netlist.
+
 ## Quick Start
 
 Requires Python 3.10+ and `PyMuPDF`. On Windows x64 with standard CPython 3.14, the bundled C solver loads automatically; other environments fall back to pure Python.

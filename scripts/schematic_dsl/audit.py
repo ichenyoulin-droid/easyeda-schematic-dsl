@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from .diagnostics import GeometryFailure
-from .preview import render_pdf
+from .preview import render_pages
 from .verify import verify_protel2
 
 HERE = Path(__file__).resolve().parent
@@ -47,7 +47,12 @@ def editor(cli, directory, *args):
     raise RuntimeError(f"EasyEDA {args[0]} returned no result: {result.stderr[-500:]}")
 
 
-def check_candidate(sheet, drawing, files, sheet_name, evidence=None):
+def check_candidate(design, pages, files, evidence=None):
+    sheet = pages[0][0].sheet
+    for writer, _, _ in pages[1:]:
+        other = writer.sheet
+        if (other.clearance, other.readability_profile) != (sheet.clearance, sheet.readability_profile):
+            raise ValueError("Native audit requires one clearance and readability profile across pages")
     scratch = Path("D:/temp") if os.name == "nt" and Path("D:/temp").is_dir() else None
     with tempfile.TemporaryDirectory(prefix="schematic-audit-", dir=scratch) as tmp:
         work = Path(tmp)
@@ -56,8 +61,8 @@ def check_candidate(sheet, drawing, files, sheet_name, evidence=None):
             target = project / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-        index = project / (sheet.name + ".eprj3")
-        pdf = render_pdf(sheet, drawing, work / "schematic.pdf", page_bytes=files[sheet_name])
+        index = project / (design.name + ".eprj3")
+        pdf = render_pages(pages, work / "schematic.pdf")
         result = run(
             [
                 sys.executable,
@@ -101,6 +106,12 @@ def check_candidate(sheet, drawing, files, sheet_name, evidence=None):
                 "C:/Program Files/lceda-pro/lceda-pro.exe",
             ],
         )
+        script = work / "export.js"
+        ids = [writer.page for writer, _, _ in pages]
+        script.write_text(
+            f"const expectedPageIds = {json.dumps(ids)};\n"
+            + (HERE / "export_page.js").read_text(encoding="utf8"), encoding="utf8"
+        )
         session = editor(cli, work, "open", "--headless", "true", "--path", str(index))["sessionId"]
         try:
             export = editor(
@@ -110,7 +121,7 @@ def check_candidate(sheet, drawing, files, sheet_name, evidence=None):
                 "--session",
                 session,
                 "--code-file",
-                str(HERE / "export_page.js"),
+                str(script),
                 "--timeout",
                 "40000",
             )
@@ -119,7 +130,7 @@ def check_candidate(sheet, drawing, files, sheet_name, evidence=None):
         netlist = work / "page.net"
         netlist.write_text(export["netlist"], encoding="utf8")
         try:
-            verify_protel2(sheet, netlist)
+            verify_protel2(design, netlist)
         except ValueError as error:
             report["status"] = "FAIL"
             raise GeometryFailure(

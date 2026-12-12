@@ -7,6 +7,18 @@ from .sheet_graph import Symbol
 
 
 def review_source(sheet, drawing, evidence):
+    review_pages([(sheet, drawing)], evidence)
+
+
+def review_pages(pairs, evidence):
+    results = [_review(sheet, drawing) for sheet, drawing in pairs]
+    if evidence is not None:
+        report = {"stage": "source", "status": "PASS", "sheets": results}
+        evidence["source-geometry.json"] = (json.dumps(report, ensure_ascii=False, indent=2)
+                                            + "\n").encode("utf-8")
+
+
+def _review(sheet, drawing):
     symbols = {}
     for ref, placement in drawing.placements.items():
         pins = []
@@ -22,9 +34,4 @@ def review_source(sheet, drawing, evidence):
     metrics = analyze(symbols, wires, list(drawing.spacing_marks()),
                       (frame.left, frame.bottom, frame.right, frame.top),
                       sheet.clearance, load_profile(sheet.readability_profile))
-    readability = report_layout(sheet.name, metrics)
-    if evidence is not None:
-        report = {"stage": "source", "status": "PASS",
-                  "sheets": [{"sheet": sheet.name, "readability": readability}]}
-        evidence["source-geometry.json"] = (json.dumps(report, ensure_ascii=False, indent=2)
-                                            + "\n").encode("utf-8")
+    return {"sheet": sheet.name, "readability": report_layout(sheet.name, metrics)}

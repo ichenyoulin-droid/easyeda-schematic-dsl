@@ -215,6 +215,12 @@ def render_pdf(sheet, drawing, path, *, page_bytes=None):
     writer = Writer(sheet)
     if page_bytes is None:
         page_bytes = writer.sheet_bytes(drawing)
+    return render_pages([(writer, drawing, page_bytes)], path)
+
+
+def _draw_page(doc, writer, drawing, page_bytes):
+    sheet = writer.sheet
+    height = sheet.height
     captions = defaultdict(list)
     in_page = False
     for header, body in records(page_bytes.decode("utf-8").splitlines()):
@@ -225,33 +231,38 @@ def render_pdf(sheet, drawing, path, *, page_bytes=None):
                 and body.get("value") is not None):
             captions[body["parentId"]].append(body)
 
+    page = doc.new_page(width=sheet.width, height=height)
+    page.draw_rect(pymupdf.Rect(0, 0, sheet.width, height), color=None, fill=_rgb(_BG_COLOR, _BG_COLOR))
+    frame_rgb = _rgb(_DEFAULT_GRAPHIC, _DEFAULT_GRAPHIC)
+    page.draw_rect(pymupdf.Rect(2, 2, sheet.width - 2, height - 2), color=frame_rgb, width=0.8)
+    f = sheet.frame
+    inner = pymupdf.Rect(f.left, height - f.top, f.right, height - f.bottom)
+    page.draw_rect(inner, color=frame_rgb, width=1.0)
+    for key in sorted(drawing.placements):
+        component_id = uid(writer.page, ("component", key))
+        _draw_placement(page, height, drawing.placements[key], captions[component_id])
+
+    wire_rgb = _rgb(_WIRE_COLOR, _WIRE_COLOR)
+    for wire in drawing.wires:
+        for a, b, _ in wire.segments():
+            page.draw_line((a[0], height - a[1]), (b[0], height - b[1]), color=wire_rgb, width=1.0)
+
+    junction_rgb = _rgb(_JUNCTION_COLOR, _JUNCTION_COLOR)
+    for jx, jy in _junction_points(drawing):
+        page.draw_circle((jx, height - jy), 1.5, color=junction_rgb, fill=junction_rgb, width=0.5)
+
+    for t in drawing.labels.values():
+        _draw_text(page, height, t.value, t.at, align=t.align, size=t.size, family=t.font, color=_LABEL_COLOR)
+
+
+
+def render_pages(pages, path):
     target = Path(path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
-    height = sheet.height
     doc = pymupdf.open()
     try:
-        page = doc.new_page(width=sheet.width, height=height)
-        page.draw_rect(pymupdf.Rect(0, 0, sheet.width, height), color=None, fill=_rgb(_BG_COLOR, _BG_COLOR))
-        frame_rgb = _rgb(_DEFAULT_GRAPHIC, _DEFAULT_GRAPHIC)
-        page.draw_rect(pymupdf.Rect(2, 2, sheet.width - 2, height - 2), color=frame_rgb, width=0.8)
-        f = sheet.frame
-        inner = pymupdf.Rect(f.left, height - f.top, f.right, height - f.bottom)
-        page.draw_rect(inner, color=frame_rgb, width=1.0)
-        for key in sorted(drawing.placements):
-            component_id = uid(writer.page, ("component", key))
-            _draw_placement(page, height, drawing.placements[key], captions[component_id])
-
-        wire_rgb = _rgb(_WIRE_COLOR, _WIRE_COLOR)
-        for wire in drawing.wires:
-            for a, b, _ in wire.segments():
-                page.draw_line((a[0], height - a[1]), (b[0], height - b[1]), color=wire_rgb, width=1.0)
-
-        junction_rgb = _rgb(_JUNCTION_COLOR, _JUNCTION_COLOR)
-        for jx, jy in _junction_points(drawing):
-            page.draw_circle((jx, height - jy), 1.5, color=junction_rgb, fill=junction_rgb, width=0.5)
-
-        for t in drawing.labels.values():
-            _draw_text(page, height, t.value, t.at, align=t.align, size=t.size, family=t.font, color=_LABEL_COLOR)
+        for writer, drawing, page_bytes in pages:
+            _draw_page(doc, writer, drawing, page_bytes)
 
         with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".pdf", delete=False) as tmp:
             pending = Path(tmp.name)

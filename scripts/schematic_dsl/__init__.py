@@ -11,11 +11,13 @@ from .drawing import ground, label, power, custom
 from .geometry import DOWN, LEFT, OUTWARD, RIGHT, UP
 from .layout import Sheet
 from .library import Library
+from .project import Project
 from .reportlab_canvas import SymbolCanvas
 from .verify import verify_protel2
 
 __all__ = [
     "Sheet",
+    "Project",
     "Library",
     "SymbolCanvas",
     "ground",

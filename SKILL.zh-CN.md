@@ -4,7 +4,13 @@
 
 新建图纸默认用横向 A4（297 × 210 mm，即 `1169 × 827` 单位），直接调用 `Sheet(name, library)`。每单位为 10 mil，默认 `grid=2`、`clearance=2`（未指定净距时沿用 `grid`）；如需对齐 50 mil 网格或尾数为 5 的坐标，可显式传 `grid=5` 或 `grid=1`。
 
-从技能目录的 `scripts/` 导入 `schematic_dsl`。用 `Library` 读取含有原生器件和图框的 `.esch2` 图页；全部使用自绘符号时，用 `Library(skill_dir / "assets/flags.esch2")` 载入图框和可选默认电源/地原型。用 `Sheet.part(..., pins=...)` 定义物理引脚和电气网络，用 `sheet.place(part, at=(x, y), rotation=...)` 指定坐标和朝向。一个 `Sheet` 对应一个可编辑的单页文件夹工程。
+从技能目录的 `scripts/` 导入 `schematic_dsl`。用 `Library` 读取含有原生器件和图框的 `.esch2` 图页；全部使用自绘符号时，用 `Library(skill_dir / "assets/flags.esch2")` 载入图框和可选默认电源/地原型。用 `Sheet.part(..., pins=...)` 定义物理引脚和电气网络，用 `sheet.place(part, at=(x, y), rotation=...)` 指定坐标和朝向。一个 `Sheet` 只代表一张原理图页。
+
+## 先分功能页，再放置器件
+
+**严禁为了迁就单页导出或网表核对，把应当分页的高密度电路强塞进一张 A4。** 简单电路继续单用 `Sheet`。电路有天然分区（如主控与接口、电源树），或大量互连导致单页拥挤时，必须分成多个 `Sheet`，用一个 `Project(name, sheets=...)` 统一执行下述两阶段流程。
+
+全工程位号必须唯一。跨页信号在各页分别声明同名网络，不跨页复用 Python 网络对象。接口已知时（例如 24 路信号），传入 `cross_nets=...` 声明应跨页的网名，拦截漏接或拼写错误。审阅一份多页 PDF，导出一个工程并核对一份联合 Protel2 网表。
 
 ## 硬性流程：先出预览 PDF，满意后再导嘉立创工程
 

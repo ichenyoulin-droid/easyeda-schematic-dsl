@@ -2,6 +2,14 @@
 
 [Quick start](../README.md) · [中文接口](spatial-dsl.md) · [中文几何检查](geometry.md)
 
+## Multiple pages
+
+A `Sheet` represents one page. Keep simple designs on a single sheet. For distinct functional blocks or dense wiring, split before placement and use `Project(name, sheets, *, cross_nets=())`. Call `preview_pdf(path, review_dir=...)` on the project, review the combined vector PDF, then call `write(directory, review_dir=..., native=True)`.
+
+Input order defines P1, P2, … in one Circuit. Use unique designators and identical names for shared nets. Different signals need distinct names even when labels are hidden. Each optional `cross_nets` entry requires connected pins on at least two pages. The joint Protel2 check covers all declared pins.
+
+Native audit uses one clearance and readability profile for all pages. Keep review files outside the project. Use a new output directory when changing page count.
+
 ## Define a sheet
 
 Use `Library(path_to_esch2)` with a donor sheet that has a drawing frame. Pass a donor designator or a `SymbolCanvas` to `sheet.part(ref, prototype, pins=..., value=...)`. Bind pins by physical number or pin name. Connect every pin listed in `pins`. Unlisted pins are left open.

@@ -1,11 +1,17 @@
 ---
 name: easyeda-schematic-dsl
-description: Create editable single-sheet EasyEDA schematics in Python with ReportLab-style SymbolCanvas modeling, explicit pins/nets/spatial routing, default EasyEDA palette and fine functional symbols, fast PyMuPDF vector PDF preview, and lossless EasyEDA project export and audit.
+description: Create editable single- and multi-page EasyEDA schematics in Python with ReportLab-style SymbolCanvas modeling, explicit pins/nets/spatial routing, default EasyEDA palette and fine functional symbols, fast PyMuPDF vector PDF preview, and lossless EasyEDA project export and audit.
 ---
 
 # Draw EasyEDA schematics in Python
 
-Import `schematic_dsl` from this skill's `scripts/` directory. Use `Library` to read a native `.esch2` sheet containing a drawing frame and any donor symbols. When all parts use custom symbols, load `assets/flags.esch2` for the drawing frame and optional default power/ground prototypes. Each `Sheet(name, library)` builds one editable single-sheet EasyEDA folder project (default landscape A4: 297 × 210 mm / `1169 × 827` units, 10 mil per unit, `grid=2`, `clearance=grid`; pass `grid=5` or `grid=1` if aligning to a 50 mil grid). [API and runnable examples](references/guide.en.md) · [简体中文](SKILL.zh-CN.md)
+Import `schematic_dsl` from this skill's `scripts/` directory. Use `Library` to read a native `.esch2` sheet containing a drawing frame and any donor symbols. When all parts use custom symbols, load `assets/flags.esch2` for the drawing frame and optional default power/ground prototypes. Each `Sheet(name, library)` represents one schematic page (default landscape A4: 297 × 210 mm / `1169 × 827` units, 10 mil per unit, `grid=2`, `clearance=grid`; pass `grid=5` or `grid=1` if aligning to a 50 mil grid). [API and runnable examples](references/guide.en.md) · [简体中文](SKILL.zh-CN.md)
+
+## Choose pages before placement
+
+**Never squeeze a dense design onto one A4 page to accommodate export or netlist verification.** Keep using `Sheet` alone for simple designs. For natural functional partitions (e.g. controller and I/O vs. power tree) or congested interconnects, use separate sheets and one `Project(name, sheets=...)`. Run both stages below on the project, not on independent page exports.
+
+Use unique designators across all pages. Declare matching net names on each participating sheet, not shared Python net objects. For a known interface (e.g. 24 signals), pass its names as `cross_nets=...` to catch missing or misspelled links. Review the combined PDF, then verify one joint Protel2 netlist.
 
 ## Required two-stage workflow
 

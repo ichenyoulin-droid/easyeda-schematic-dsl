@@ -63,6 +63,10 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 
 ---
 
+## 多页工程
+
+简单电路仍用一个 `Sheet`。高密度电路按功能分页，禁止为导出或验网强塞一张 A4。[Project 接口](references/spatial-dsl.md#多页工程)统一生成一份多页矢量 PDF、一个可编辑工程和一份联合 Protel2 网表。
+
 ## 快速开始
 
 需要 Python 3.10+ 和 `PyMuPDF`。Windows x64 标准 CPython 3.14 会自动启用随包 C 求解扩展，其余环境使用纯 Python。

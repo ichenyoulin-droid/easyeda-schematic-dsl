@@ -1,6 +1,14 @@
 # 用 Python 描述引脚、相对位置与分阶段输出
 
-`scripts/schematic_dsl` 用 PyMuPDF 生成整页矢量 PDF 预览，再从同一份 Python 设计生成嘉立创EDA单页文件夹工程。元件位号、引脚连接、位置和网络都在设计文件中定义。
+`scripts/schematic_dsl` 用 PyMuPDF 生成整页矢量 PDF 预览，再从同一份 Python 设计生成嘉立创EDA单页或多页文件夹工程。元件位号、引脚连接、位置和网络都在设计文件中定义。
+
+## 多页工程
+
+一个 `Sheet` 表示一张原理图页。简单电路直接用它即可；功能区分明或布线密集时先分页，再用 `Project(name, sheets, *, cross_nets=())` 统一管理。对工程调用 `preview_pdf(path, review_dir=...)`，审阅多页矢量 PDF 后调用 `write(directory, review_dir=..., native=True)`。
+
+按输入顺序在同一个 Circuit 下生成 P1、P2 等图页。全工程位号唯一，同名网跨页合并，不同信号即使隐藏标签也必须用不同网名。可选的 `cross_nets` 要求每个指定网在至少两页有实际引脚。联合 Protel2 校验覆盖全部声明的引脚。
+
+原生审计要求各页使用相同的 `clearance` 和可读性配置。预览和报告放在工程目录外，改变页数时使用新目录。
 
 ## 运行样例
 
