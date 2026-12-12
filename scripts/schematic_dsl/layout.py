@@ -39,12 +39,17 @@ class Bank:
 
     def shared_rail(self, net, *, label_at=None):
         self.end = net if isinstance(net, End) else endpoint(net)
-        default = (
-            DOWN if self.end.symbol == "GND" and self.side.tangent == UP else self.side.tangent
-        )
+        if self.end.power and self.side in (UP, DOWN):
+            default = self.side
+        elif self.end.symbol == "GND" and self.side.tangent == UP:
+            default = DOWN
+        else:
+            default = self.side.tangent
         self.label_at = label_at or default
-        if self.label_at in (self.side, Direction(tuple(-n for n in self.side.value))):
-            raise ValueError("Rail label must be placed at an end of the rail")
+        if self.label_at == Direction(tuple(-n for n in self.side.value)):
+            raise ValueError("Rail label cannot point back toward the components")
+        if self.label_at == self.side and not self.end.power:
+            raise ValueError("Only power/ground flags can sit centered along a rail")
         return self
 
 
@@ -329,11 +334,27 @@ class Sheet:
             d.line(ref + "/tap", rail, p, node)
             nodes.append(node)
         key = "rail/" + "/".join(r for r, _ in taps)
-        for (ref, _), a, b in zip(taps, nodes, nodes[1:]):
-            d.line(key + "/" + ref, rail, a, b)
-        last = nodes[-1] if bank.label_at == tangent else nodes[0]
-        end_at = step(last, bank.label_at, 2 * self.grid)
-        d.line(key + "/end", rail, last, end_at)
+        if bank.label_at == side:
+            t0, t1 = project(nodes[0], tangent), project(nodes[-1], tangent)
+            mid_u = round((t0 + t1) / (2 * self.grid)) * self.grid
+            nearest = min(nodes, key=lambda n: abs(project(n, tangent) - mid_u))
+            if abs(project(nearest, tangent) - mid_u) < self.clearance:
+                mid = nearest
+            else:
+                mid = on_axes(rail_u, mid_u, side)
+            for (ref, _), a, b in zip(taps, nodes, nodes[1:]):
+                if mid not in (a, b) and on_segment(mid, a, b):
+                    d.line(key + "/" + ref + "/a", rail, a, mid)
+                    d.line(key + "/" + ref + "/b", rail, mid, b)
+                else:
+                    d.line(key + "/" + ref, rail, a, b)
+            anchor = mid
+        else:
+            for (ref, _), a, b in zip(taps, nodes, nodes[1:]):
+                d.line(key + "/" + ref, rail, a, b)
+            anchor = nodes[-1] if bank.label_at == tangent else nodes[0]
+        end_at = step(anchor, bank.label_at, 2 * self.grid)
+        d.line(key + "/end", rail, anchor, end_at)
         self._finish(d, key, bank.end, rail, end_at, bank.label_at)
         return d
 

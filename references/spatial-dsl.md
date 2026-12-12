@@ -63,8 +63,8 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 |---|---|---|
 | 自动 | 使用网络默认值 | `"auto"`：常见地网名用多横线地，常见电源名用 T 形电源，其余用文字网标 |
 | 线上的网名 | `label(net)` | `"label"` |
-| 向上的 T 形电源 | `power(net)` | `"power"` |
-| 向下的多横线地 | `ground(net)` | `"ground"` |
+| 向上的 T 形电源 | `power(net, rotation=0)` | `"power"`（支持 `rotation=90/180/270` 旋转） |
+| 向下的多横线地 | `ground(net, rotation=0)` | `"ground"`（垂直空间受限时可用 `rotation=90/270` 打横） |
 | 自定义原生电源符号 | `custom(net, prototype, rotation=90)` | 来自 `lib.power(...)` 的原型，支持四象限旋转 |
 
 ## 复核

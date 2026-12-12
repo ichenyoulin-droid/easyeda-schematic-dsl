@@ -18,7 +18,7 @@ Coordinates use a Y-up axis and 10 mil per unit. `Sheet(name, library)` defaults
 | `tap(pin, at=None, via=[...])` | Tap a positioned pin onto an existing same-net wire (or rail), forming a T-junction. |
 | `caption(part, "Name", anchor="bottom_left", offset=(-5, -5), align="RIGHT_TOP")` | Move a value or designator relative to the rotated body's bounding box. |
 
-Choose endpoint styles with `label(net)`, `power(net)`, `ground(net)`, or `custom(net, prototype, rotation=90)`. The net's default style uses a conventional power or ground symbol for recognized names and a text label for other nets. [Complete PinGroups example](../examples/spatial_dsl.py)
+Choose endpoint styles with `label(net)`, `power(net, rotation=0)`, `ground(net, rotation=0)`, or `custom(net, prototype, rotation=90)`. Horizontal rails (`side=UP/DOWN`) center power or ground flags along the rail by default (`label_at=UP/DOWN`), while `label_at=LEFT/RIGHT` places them at an end. [Complete PinGroups example](../examples/spatial_dsl.py)
 
 ## Model a symbol
 

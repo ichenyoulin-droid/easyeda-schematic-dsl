@@ -85,18 +85,22 @@ def label(net):
     return End(net)
 
 
-def ground(net):
-    return End(net, "GND")
+def _quarter_turn(rotation):
+    if rotation not in (0, 90, 180, 270):
+        raise ValueError("Use a quarter turn for a power or ground flag")
+    return rotation
 
 
-def power(net):
-    return End(net, "3V3")
+def ground(net, *, rotation=0):
+    return End(net, "GND", _quarter_turn(rotation))
+
+
+def power(net, *, rotation=0):
+    return End(net, "3V3", _quarter_turn(rotation))
 
 
 def custom(net, prototype, *, rotation=0):
-    if rotation not in (0, 90, 180, 270):
-        raise ValueError("Use a quarter turn for a custom flag")
-    return End(net, prototype, rotation)
+    return End(net, prototype, _quarter_turn(rotation))
 
 
 def endpoint(net):
