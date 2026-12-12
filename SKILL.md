@@ -1,23 +1,56 @@
 ---
 name: easyeda-schematic-dsl
-description: Create editable single-sheet EasyEDA schematics in Python. Use when the user wants to define electrical pins, place and wire components with the DSL, preview a vector PDF, or audit the resulting drawing.
+description: Create editable single-sheet EasyEDA schematics in Python with ReportLab-style SymbolCanvas modeling, explicit pins/nets/spatial routing, default EasyEDA palette and fine functional symbols, fast PyMuPDF vector PDF preview, and lossless EasyEDA project export and audit.
 ---
 
 # Draw EasyEDA schematics in Python
 
-Import `schematic_dsl` from this skill's `scripts/` directory. Use `Library` to read a native `.esch2` sheet containing a drawing frame and any donor symbols. For a fully custom design, load `assets/flags.esch2` for the frame and power-symbol prototypes. Each `Sheet` builds one editable EasyEDA folder project. [API and runnable examples](references/guide.en.md) · [简体中文](SKILL.zh-CN.md)
+Import `schematic_dsl` from this skill's `scripts/` directory. Use `Library` to read a native `.esch2` sheet containing a drawing frame and any donor symbols. When all parts use custom symbols, load `assets/flags.esch2` for the drawing frame and optional default power/ground prototypes. Each `Sheet(name, library)` builds one editable single-sheet EasyEDA folder project (default landscape A4: 297 × 210 mm / `1169 × 827` units, 10 mil per unit, `grid=2`, `clearance=grid`; pass `grid=5` or `grid=1` if aligning to a 50 mil grid). [API and runnable examples](references/guide.en.md) · [简体中文](SKILL.zh-CN.md)
 
-1. Declare nets and assign physical pins with `part(..., pins=...)`. Place each part explicitly. The default sheet is landscape A4 in native units. The default grid is 2 units, and the clearance defaults to the grid. One unit is 10 mil.
-2. Route with `stub()` for short named connections, `branch()` for local chains through two-pin components, and `rows_at_pins().shared_rail()` for a bank of connections. Use `wire(..., via=[...])` when feedback paths or other long routes need explicit bends.
-3. Call `sheet.preview_pdf(path, review_dir=...)`. This resolves the design, runs source geometry checks, and renders a searchable vector PDF through PyMuPDF. Review the preview and the layout warnings.
-4. Call `sheet.write(project_dir)` to export the same design. Keep the preview and its reports outside the initial project directory. Run `scripts/check_eprj3_geometry.py` on the preview PDF and its matching project. Use the sheet's clearance in the standalone command. When EasyEDA netlist verification is needed, use `write(..., native=True, review_dir=...)` to save the audited preview, Protel2 netlist, and report together.
+## Required two-stage workflow
 
-## Custom symbols
+1. **Author every full schematic through `Sheet`**: Declare `nets()`, assign physical pins with `part(..., pins=...)`, place every part explicitly with `place(part, at=(x, y), rotation=...)`, and connect pins with `stub()`, `branch()`, `rows_at_pins().shared_rail()`, or `wire()`. **Never bypass `Sheet` to draw a whole schematic with raw ReportLab coordinates**; reserve `SymbolCanvas.drawOn()` strictly for previewing an isolated symbol.
+2. **Stage 1 — Fast PDF preview & review**: Call `sheet.preview_pdf(path, review_dir=...)`. This runs `Sheet.resolve()` (automatically using the bundled Cython solver on Windows x64 CPython 3.14, falling back to Python otherwise), source geometry checks, and renders a searchable vector PDF via PyMuPDF in seconds without launching EasyEDA.
+3. **Stage 2 — Lossless EasyEDA export & audit**: Once the preview looks right, keep the same design script and call `sheet.write(project_dir)` (keep `review_dir` and preview files outside the initial `project_dir`). Run `scripts/check_eprj3_geometry.py` with the sheet's `clearance` value. For final client netlist and print geometry verification, pass `write(project_dir, review_dir=..., native=True)` to emit `schematic.pdf`, `schematic.net` (Protel2), and `geometry.json`. [Geometry check reference](references/geometry.md)
 
-Use `SymbolCanvas` to draw the details that explain the part's function, such as relay contacts or amplifier polarity. Define electrical endpoints with `pin()`. Place visible pin numbers, pin names, and captions explicitly with `pinNumber()`, `pinName()`, and `caption()`. Check the physical pinout against the exact device and package. Show relevant alternate functions on the symbol and use net names for board-level signals such as `OLED_CS`.
+## Schematic style and custom symbols
 
-Use solid strokes and line-based paths that map to native EasyEDA records. The canvas rejects transparency, dashed strokes, transforms, Bézier curves, and fill-only shapes. Reserve `SymbolCanvas.drawOn()` for an isolated ReportLab symbol preview. Use `Sheet.preview_pdf()` for the entire schematic.
+### Default EasyEDA palette
+- **Symbol outlines and internal graphics**: `#A00000` (outer body box unfilled)
+- **Pin lines**: `#880000`
+- **Pin numbers and pin names**: `#000000`
+- **Designators (`Designator`)**: `#000080`
+- **Part names, R/C values, and net labels**: `#0000FF`
+- **Net wires**: `#008800`
+- **Wire junctions**: `#CC0000`
+- **Endpoint markers**: `#999999`
 
-## Review findings
+### Pin verification and typography
+- Verify physical pinouts and alternate-function tables against the exact manufacturer datasheet and package (common passives, standard diodes, and generic BJTs need not be re-verified).
+- On multi-function pins, keep the port name and separate active on-chip functions plus critical boot/debug/oscillator functions with `/`; put board-level roles in net names (e.g., `OLED_CS`).
+- Finalize complete labels first, then size the symbol outline and pin spacing so every pin name reads in full without crowding.
+- In `SymbolCanvas`, `pin()` creates real electrical endpoints only; position visible labels explicitly with `pinNumber()`, `pinName()`, and `caption()` (font, position, size, color, alignment). Never auto-shrink, squeeze, or re-column labels; omit a call only when intentionally hiding a field. Adjust per-instance captions with `sheet.caption(u1, "Name", anchor="bottom_left", offset=(-5, -5), align="RIGHT_TOP")`.
 
-Inspect hard failures and advisory layout warnings separately. The geometry checker measures visible spacing and allows the special positive-gap rule for neighboring rows of aligned stubs. If the build raises a geometry failure and a review directory was supplied, find the details in `last-geometry-failure.json`. Use the PDF to review feedback paths, local decoupling, and repeated channels. Check pin functions and electrical behavior against the design requirements.
+### Detailed functional modeling (no empty boxes)
+- **Model precision is a delivery requirement.** Draw the internal functional structure needed to read the circuit—for example, LED + isolation barrier/direction + output stage on optocouplers/isolators, coil + mechanical linkage + COM/NO/NC contacts on relays, or triangle + polarity on op-amps.
+- Maintain clean proportions, clear contact gaps, and consistent hierarchical line widths. **Avoid replacing readable devices with empty rectangles.** Detail serves function, polarity, switching state, and electrical review—not decorative clutter.
+- Use only solid strokes and line-based paths that map losslessly to native EasyEDA records. `SymbolCanvas` rejects transparency, dashed strokes, canvas transforms, Bézier curves, and fill-only shapes immediately rather than silently approximating them.
+
+## How far should a wire go?
+
+Decide routing from a reader standing next to the pin; all three topologies may coexist inside one functional block:
+
+| Topology | What the reader needs locally | DSL expression |
+|---|---|---|
+| Single-net stub | Signal leaves this block; only the net name needs to be read (e.g., debug or cross-block status). | `sheet.stub(pin)` reserves horizontal wire length for the full net name; adjacent same-side horizontal stubs align to the longest name. Vertical pins automatically turn to a clear side. |
+| Simple local branch | Pin goes through one or a few two-pin parts to power, ground, or another net (decoupling, pull-up, series limiting), visibly tied to that pin. | Place each part first, then connect with `branch(pin, through=[...], end=...)`, or `wire(a, b)` for adjacent placed pins. |
+| Complex topology | Reader must trace multi-path behavior (op-amp feedback to inverting input, divider taps, etc.). | Place input, core device, and output with room for feedback and taps, then combine `wire(..., via=[...])` with local branches and check bends against physical pins. |
+
+- **Merge nearby targets**: For grouped pull-ups or parallel rows (e.g., three distinct signal pull-ups meeting `3V3` nearby), place the parts and use `rows_at_pins(...).shared_rail(net)` (works on bare pin rows too). Distant pins on the same net use net labels within their own blocks.
+- **Endpoint styles**: Nets determine electrical connectivity; endpoint styles (`label()`, `power()`, `ground()`, `custom()`) determine visual readability. Choose text labels, T-bar power, multi-bar ground, or custom native symbols by circuit semantics, local space, and sheet consistency—never alter net names, merge distinct nets, or mask power-domain differences.
+
+## Review findings and troubleshooting
+
+- On failure, inspect terminal diagnostics and `review_dir/last-geometry-failure.json` (`stage=source` for design coordinates, `stage=native-export` for client export).
+- Positive-gap rule applies to neighboring rows of aligned same-side horizontal text stubs (`gap > 0`); all other independent elements default to `clearance` spacing.
+- Review every item in `readability.warnings` against the circuit. Inspect the generated PDF by functional block: verify feedback paths trace continuously, local decoupling maps cleanly to its pin, and repeated channel spacing stays legible. Use `check_eprj3_geometry.py --group` when quantifying body density in dense blocks.
