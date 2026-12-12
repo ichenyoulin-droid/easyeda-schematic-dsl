@@ -29,6 +29,7 @@ Import `schematic_dsl` from this skill's `scripts/` directory. Use `Library` to 
 ### Pin verification and typography
 - Verify physical pinouts and alternate-function tables against the exact manufacturer datasheet and package (common passives, standard diodes, and generic BJTs need not be re-verified).
 - On multi-function pins, keep the port name and separate active on-chip functions plus critical boot/debug/oscillator functions with `/`; put board-level roles in net names (e.g., `OLED_CS`).
+- **Match the user's language for schematic annotations**: Write sheet titles, title-block fields, section headers, power-sequencing/layout notes, and review descriptions in the user's language by default (unless explicitly requested otherwise or restricted by an underlying tool). Both `sheet.preview_pdf()` (auto-selecting CJK fonts via PyMuPDF) and native EasyEDA export support Unicode/CJK text cleanly; keep datasheet pin names, component models/values, and Protel2 electrical net names in standard ASCII technical form.
 - Finalize complete labels first, then size the symbol outline and pin spacing so every pin name reads in full without crowding.
 - In `SymbolCanvas`, `pin()` creates real electrical endpoints only; position visible labels explicitly with `pinNumber()`, `pinName()`, and `caption()` (font, position, size, color, alignment). Never auto-shrink, squeeze, or re-column labels; omit a call only when intentionally hiding a field. Adjust per-instance captions with `sheet.caption(u1, "Name", anchor="bottom_left", offset=(-5, -5), align="RIGHT_TOP")`.
 

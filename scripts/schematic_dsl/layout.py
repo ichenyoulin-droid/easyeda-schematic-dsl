@@ -329,6 +329,20 @@ class Sheet:
         rail_u = max(project(at, bank.side) for _, at in taps) + reach
         return self._rail(Drawing(), bank, taps, rail_u)
 
+    def _rail_center(self, nodes, rail_u, side, tangent):
+        coords = [project(n, tangent) for n in nodes]
+        mid_u = round((coords[0] + coords[-1]) / (2 * self.grid)) * self.grid
+        nearest = min(nodes, key=lambda n: abs(project(n, tangent) - mid_u))
+        offset = abs(project(nearest, tangent) - mid_u)
+        if offset < self.clearance:
+            return nearest
+        # Snap to an existing tap node when mid_u hugs one end of an enclosing span.
+        if len(coords) >= 3:
+            for u0, u1 in zip(coords, coords[1:]):
+                if u0 <= mid_u <= u1 and offset * 3 <= (u1 - u0):
+                    return nearest
+        return on_axes(rail_u, mid_u, side)
+
     def _rail(self, d, bank, taps, rail_u):
         side, tangent = bank.side, bank.side.tangent
         rail = bank.end.net
@@ -339,13 +353,7 @@ class Sheet:
             nodes.append(node)
         key = "rail/" + "/".join(r for r, _ in taps)
         if bank.label_at == side:
-            t0, t1 = project(nodes[0], tangent), project(nodes[-1], tangent)
-            mid_u = round((t0 + t1) / (2 * self.grid)) * self.grid
-            nearest = min(nodes, key=lambda n: abs(project(n, tangent) - mid_u))
-            if abs(project(nearest, tangent) - mid_u) < self.clearance:
-                mid = nearest
-            else:
-                mid = on_axes(rail_u, mid_u, side)
+            mid = self._rail_center(nodes, rail_u, side, tangent)
             for (ref, _), a, b in zip(taps, nodes, nodes[1:]):
                 if mid not in (a, b) and on_segment(mid, a, b):
                     d.line(key + "/" + ref + "/a", rail, a, mid)
