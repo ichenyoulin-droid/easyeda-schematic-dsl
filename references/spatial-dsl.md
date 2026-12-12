@@ -62,6 +62,7 @@ sheet.preview_pdf("out/preview.pdf", review_dir="out/review")
 | 外观 | 单个端点 | 网络样式 |
 |---|---|---|
 | 自动 | 使用网络默认值 | `"auto"`：常见地网名用多横线地，常见电源名用 T 形电源，其余用文字网标 |
+| 局部直连隐藏网标 | — | `"local"`（或 `sheet.local_nets(...)`）：全图仅此一处直连时不在导线上印可见网标，仅保留隐藏 `NET` 属性供网表识别；若拆成多处会自动恢复显示 |
 | 线上的网名 | `label(net)` | `"label"` |
 | 向上的 T 形电源 | `power(net, rotation=0)` | `"power"`（支持 `rotation=90/180/270` 旋转） |
 | 向下的多横线地 | `ground(net, rotation=0)` | `"ground"`（垂直空间受限时可用 `rotation=90/270` 打横） |

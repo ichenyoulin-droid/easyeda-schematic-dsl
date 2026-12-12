@@ -111,7 +111,7 @@ def endpoint(net):
         if re.fullmatch(r"(?:\+?\d+V\d*|A?V(?:CC|DD)\d*)", net.name.upper()):
             return power(net)
         return label(net)
-    if style == "label":
+    if style in ("label", "local"):
         return label(net)
     if style == "power":
         return power(net)
@@ -275,12 +275,19 @@ class Drawing:
             for p in w.part.proto.pins.values()
         )
         unresolved = []
-        for wires in self.regions():
-            name = wires[0].net.name
+        regions = list(self.regions())
+        region_counts = defaultdict(int)
+        for wires in regions:
+            region_counts[wires[0].net] += 1
+        for wires in regions:
+            net = wires[0].net
+            name = net.name
             if any((p, name) in named for w in wires for p in w.points):
                 continue
+            if net.style == "local" and region_counts[net] == 1:
+                continue
             key = "net/" + wires[0].key
-            end = endpoint(wires[0].net)
+            end = endpoint(net)
             alignments = ("symbol",) if end.power else ("LEFT_BOTTOM", "RIGHT_BOTTOM", "LEFT_TOP", "RIGHT_TOP")
             obstacles = () if end.power or known else tuple(self.spacing_marks())
             for w, i, pos, choices in label_candidates(wires, grid, name, alignments, obstacles, clearance):

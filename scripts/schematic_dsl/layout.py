@@ -98,6 +98,10 @@ class Sheet:
             result.append(self._nets.setdefault(name, Net(name, style or "auto")))
         return tuple(result)
 
+    def local_nets(self, *names):
+        """Declare locally wired nets whose single-region wires omit visible net labels."""
+        return self.nets(*names, style="local")
+
     def part(self, ref, prototype, *, pins, value=None):
         if not re.fullmatch(r"[A-Za-z][\w-]*", ref) or ref in self.parts:
             raise ValueError(f"Invalid or duplicate designator {ref}")

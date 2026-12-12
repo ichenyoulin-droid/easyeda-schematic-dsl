@@ -192,7 +192,33 @@ class Writer:
                 if t.at in points and t.value == wires[0].net.name
             ]
             # The folder importer needs a wire-owned NET for electrical identity.
-            # Ground-only regions obtain their name from the native power symbol.
+            # Ground-only regions obtain their name from the native power symbol;
+            # local single-region nets keep a hidden NET attribute without visible text.
+            has_power = any(
+                w.power and w.part.value == wires[0].net.name and w.tip(p) in points
+                for w in drawing.placements.values()
+                for p in w.part.proto.pins.values()
+            )
+            if not labels and not has_power:
+                x, y = wires[0].points[0]
+                self.add(
+                    "ATTR",
+                    ("label", "local", wires[0].key),
+                    dict(
+                        parentId=wid,
+                        key="NET",
+                        value=wires[0].net.name,
+                        x=x,
+                        y=y,
+                        rotation=0,
+                        align="LEFT_BOTTOM",
+                        fontSize=7,
+                        keyVisible=False,
+                        valueVisible=False,
+                        zIndex=30,
+                        yAxisDirection="up",
+                    ),
+                )
             for i, (key, t) in enumerate(labels):
                 self.add(
                     "ATTR",
