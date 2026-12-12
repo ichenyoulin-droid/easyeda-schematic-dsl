@@ -5,7 +5,7 @@ from math import ceil
 import re
 
 from .diagnostics import GeometryFailure
-from .drawing import Drawing, End, Net, Part, Pin, Placement, Text, endpoint, reuse_fixed_geometry
+from .drawing import Drawing, End, Net, Part, Pin, Placement, Text, Wire, endpoint, reuse_fixed_geometry
 from . import _use_c_resolver
 from .stub_rows import adjacent_stub_groups
 from .reportlab_canvas import SymbolCanvas
@@ -21,6 +21,7 @@ from .geometry import (
     label_width,
     minus,
     on_axes,
+    on_segment,
     point,
     project,
     rotate,
@@ -80,7 +81,7 @@ class Sheet:
         self.width, self.height = width, height
         self.frame = Box(10, 10, width - 10, height - 10)
         self._nets, self.parts, self.fixed = {}, {}, {}
-        self.stubs, self.branches, self.banks, self.links = [], [], [], []
+        self.stubs, self.branches, self.banks, self.links, self.taps = [], [], [], [], []
 
     def nets(self, *names, style=None):
         result = []
@@ -153,6 +154,20 @@ class Sheet:
         if a.key > b.key:
             a, b, bends = b, a, bends[::-1]
         self.links.append((a, b, bends))
+
+    def tap(self, pin, *, at=None, via=()):
+        """Connect a fixed pin to an existing wire of the same net, forming a T-junction."""
+        if not isinstance(pin, Pin) or self.parts.get(pin.part.ref) is not pin.part:
+            raise ValueError(f"Pin {getattr(pin, 'key', pin)} belongs to another sheet")
+        target = None if at is None else point(*at)
+        if target is not None and any(n % self.grid for n in target):
+            raise ValueError("Tap target must be on the sheet grid")
+        bends = tuple(point(*p) for p in via)
+        if any(n % self.grid for p in bends for n in p):
+            raise ValueError("Wire bends must be on the sheet grid")
+        if target is None and bends:
+            raise ValueError("Explicit via bends require an explicit tap target at=(x, y)")
+        self.taps.append((pin, target, bends))
 
     def expected_nets(self):
         """Physical pin identifiers in the declaration, independent of the drawing."""
@@ -369,20 +384,63 @@ class Sheet:
                 blocked.update(p.key for p in outputs)
         return links, stubs, rails
 
-    def _connect(self, result, a, b, bends, known):
-        start, leave = self._anchor(a, None)
-        stop, enter = self._anchor(b, None)
-        routes = [bends]
-        if not bends:
-            routes.extend([((stop[0], start[1]),), ((start[0], stop[1]),)])
-            if leave.value == tuple(-v for v in enter.value):
-                axis = int(leave in (UP, DOWN))
-                lane = (start[axis] + stop[axis]) // (2 * self.grid) * self.grid
-                first, second = list(start), list(stop)
-                first[axis] = second[axis] = lane
-                routes.append((tuple(first), tuple(second)))
-        problem = "give orthogonal bends using wire(..., via=...)"
+    def _route_candidates(self, start, leave, stop, enter, bends):
+        if bends:
+            return [bends]
+        routes = [(), ((stop[0], start[1]),), ((start[0], stop[1]),)]
+        if enter is None or leave.value == tuple(-v for v in enter.value):
+            axis = int(leave in (UP, DOWN))
+            lane = (start[axis] + stop[axis]) // (2 * self.grid) * self.grid
+            first, second = list(start), list(stop)
+            first[axis] = second[axis] = lane
+            routes.append((tuple(first), tuple(second)))
+        return routes
+
+    @staticmethod
+    def _split_wires_at(wires, net, target):
+        updated = []
+        matched = False
+        for w in wires:
+            if w.net is not net:
+                updated.append(w)
+                continue
+            points = list(w.points)
+            for idx, (a, b, _) in enumerate(w.segments()):
+                if on_segment(target, a, b):
+                    matched = True
+                    if target not in (a, b):
+                        points.insert(idx + 1, target)
+                    break
+            updated.append(Wire(w.key, w.net, points) if len(points) != len(w.points) else w)
+        return updated, matched
+
+    def _ray_tap_targets(self, wires, net, start, leave):
+        axis = int(leave in (UP, DOWN))
+        sign = leave.value[axis]
+        fixed = start[1 - axis]
+        hits = {}
+        for w in wires:
+            if w.net is not net:
+                continue
+            for a, b, _ in w.segments():
+                if a[axis] == b[axis] and min(a[1 - axis], b[1 - axis]) <= fixed <= max(a[1 - axis], b[1 - axis]):
+                    candidates = ((fixed, a[1]) if axis == 1 else (a[0], fixed),)
+                elif a[1 - axis] == b[1 - axis] == fixed:
+                    candidates = (a, b)
+                else:
+                    continue
+                for pt in candidates:
+                    dist = (pt[axis] - start[axis]) * sign
+                    if dist > 0 and not any(n % self.grid for n in pt):
+                        if pt not in hits or dist < hits[pt]:
+                            hits[pt] = dist
+        return [pt for pt, _ in sorted(hits.items(), key=lambda item: item[1])]
+
+    def _try_wire_routes(self, result, key, net, start, leave, stop, enter, bends, known, *, base_wires=None, keep_authored=True):
+        routes = self._route_candidates(start, leave, stop, enter, bends)
+        problem = "give orthogonal bends using via=..."
         first_conflicting_path = None
+        wires = result.wires if base_wires is None else base_wires
         for route in routes:
             path = [start]
             for pt in (*route, stop):
@@ -390,18 +448,17 @@ class Sheet:
                     path.append(pt)
             if len(path) < 2 or any(x[0] != y[0] and x[1] != y[1] for x, y in zip(path, path[1:])):
                 continue
-            if (
-                project(minus(path[1], start), leave) <= 0
-                or project(minus(path[-2], stop), enter) <= 0
+            if project(minus(path[1], start), leave) <= 0 or (
+                enter is not None and project(minus(path[-2], stop), enter) <= 0
             ):
                 problem = "wire must leave each pin on its exposed side"
                 continue
-            trial = Drawing(dict(result.placements), list(result.wires), dict(result.labels))
-            trial.line(f"link/{a.key}/{b.key}", a.net, *path)
+            trial = Drawing(dict(result.placements), list(wires), dict(result.labels))
+            trial.line(key, net, *path)
             problem = trial.conflict(self.frame, self.clearance, known)
             if not problem:
                 return trial
-            if bends or not route:
+            if keep_authored and (bends or not route):
                 # Keep valid authored geometry for the remainder of the scan,
                 # including later wires that cross this already-conflicting path.
                 known.update(trial.conflicts(self.frame, self.clearance))
@@ -413,6 +470,39 @@ class Sheet:
                          if p not in known)
             problem = "No valid route; first orthogonal candidate: " + " | ".join(conflicts)
         raise ValueError(problem)
+
+    def _connect(self, result, a, b, bends, known):
+        start, leave = self._anchor(a, None)
+        stop, enter = self._anchor(b, None)
+        return self._try_wire_routes(
+            result, f"link/{a.key}/{b.key}", a.net, start, leave, stop, enter, bends, known
+        )
+
+    def _tap_connect(self, result, pin, target, bends, known):
+        start, leave = self._anchor(pin, None)
+        if target is not None:
+            wires, matched = self._split_wires_at(result.wires, pin.net, target)
+            if not matched:
+                raise ValueError(f"Tap target {target} is not on any {pin.net.name} wire")
+            return self._try_wire_routes(
+                result, f"tap/{pin.key}", pin.net, start, leave, target, None, bends, known,
+                base_wires=wires,
+            )
+        targets = self._ray_tap_targets(result.wires, pin.net, start, leave)
+        if not targets:
+            raise ValueError(f"No {pin.net.name} wire found ahead of {pin.key} ({leave.name}); pass at=(x, y)")
+        first_error = None
+        for hit in targets:
+            wires, _ = self._split_wires_at(result.wires, pin.net, hit)
+            try:
+                return self._try_wire_routes(
+                    result, f"tap/{pin.key}", pin.net, start, leave, hit, None, (), known,
+                    base_wires=wires, keep_authored=False,
+                )
+            except ValueError as error:
+                if first_error is None:
+                    first_error = error
+        raise first_error
 
     def resolve(self):
         if _use_c_resolver:
@@ -436,6 +526,27 @@ class Sheet:
             except ValueError as error:
                 issues.append(f"Link {a.key} to {b.key}: {error}")
                 blocked.update((a.key, b.key))
+        deferred_taps = []
+        for pin, target, bends in self.taps:
+            try:
+                start, leave = self._anchor(pin, None)
+            except ValueError as error:
+                issues.append(f"Tap {pin.key}: {error}")
+                blocked.add(pin.key)
+                continue
+            has_target = (
+                self._split_wires_at(result.wires, pin.net, target)[1]
+                if target is not None
+                else bool(self._ray_tap_targets(result.wires, pin.net, start, leave))
+            )
+            if not has_target and rails:
+                deferred_taps.append((pin, target, bends))
+                continue
+            try:
+                result = self._tap_connect(result, pin, target, bends, known)
+            except ValueError as error:
+                issues.append(f"Tap {pin.key}: {error}")
+                blocked.add(pin.key)
         jobs = []
         horizontal_stubs = {}
         for pin, end, side in stubs:
@@ -474,6 +585,12 @@ class Sheet:
             except ValueError as error:
                 issues.append(f"{', '.join(pins)}: {error}")
                 blocked.update(pins)
+        for pin, target, bends in deferred_taps:
+            try:
+                result = self._tap_connect(result, pin, target, bends, known)
+            except ValueError as error:
+                issues.append(f"Tap {pin.key}: {error}")
+                blocked.add(pin.key)
         endpoints = {(p, net) for a, b, net in result.segments() for p in (a, b)}
         for w in result.placements.values():
             for n, net in w.part.connections.items():

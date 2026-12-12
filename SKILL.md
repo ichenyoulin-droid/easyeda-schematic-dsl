@@ -16,6 +16,7 @@ Import `schematic_dsl` from this skill's `scripts/` directory. Use `Library` to 
 ## Schematic style and custom symbols
 
 ### Default EasyEDA palette
+(Apply by default unless the user explicitly asks for another EDA palette such as Cadence.)
 - **Symbol outlines and internal graphics**: `#A00000` (outer body box unfilled)
 - **Pin lines**: `#880000`
 - **Pin numbers and pin names**: `#000000`
@@ -47,6 +48,10 @@ Decide routing from a reader standing next to the pin; all three topologies may 
 | Complex topology | Reader must trace multi-path behavior (op-amp feedback to inverting input, divider taps, etc.). | Place input, core device, and output with room for feedback and taps, then combine `wire(..., via=[...])` with local branches and check bends against physical pins. |
 
 - **Merge nearby targets**: For grouped pull-ups or parallel rows (e.g., three distinct signal pull-ups meeting `3V3` nearby), place the parts and use `rows_at_pins(...).shared_rail(net)` (works on bare pin rows too). Distant pins on the same net use net labels within their own blocks.
+- **Keep functional blocks cohesive (avoid BOM-style islands)**:
+  - Never group unrelated parts solely by component type (e.g., dumping all `1V1`/`2V5`/`3V3` decoupling caps into a corner island far from the IC, or placing a connector's `VDD` decoupling at the opposite edge of its body). Keep each decoupling group directly beside and visibly tied to the power pin bank or connector `VDD` pin it serves via `branch()` or `rows_at_pins().shared_rail()`.
+  - Keep local peripheral circuits physically wired to their target pins or unified on one shared rail: wire crystals and load caps adjacent to `XTAL` pins, `VRA`/`VREF` bypass caps beside their IC pins (`branch()`), and pull-ups, RC dividers, or reset switches directly onto signal/node wires with `tap(pin, at=..., via=...)` (or `rows_at_pins([...], side=...).shared_rail(label(net))`) rather than breaking one branch off as an orphan `stub`.
+  - When a bus connects IC to connector and also needs pull-ups (`R1–R5`), use `tap()` for non-crossing bus lines, or integrate the pull-up bank onto the connector via `rows_at_pins([(j1[pin], r_pu), ...], side=LEFT).shared_rail(vdd)` with aligned `stub()`s on the IC side; never leave a pull-up row hovering directly above parallel bus wires where labels touch the wires.
 - **Endpoint styles**: Nets determine electrical connectivity; endpoint styles (`label()`, `power()`, `ground()`, `custom()`) determine visual readability. Choose text labels, T-bar power, multi-bar ground, or custom native symbols by circuit semantics, local space, and sheet consistency—never alter net names, merge distinct nets, or mask power-domain differences.
 
 ## Review findings and troubleshooting

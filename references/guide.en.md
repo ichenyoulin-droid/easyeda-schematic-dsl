@@ -15,6 +15,7 @@ Coordinates use a Y-up axis and 10 mil per unit. `Sheet(name, library)` defaults
 | `branch(pin, through=[(part, direction)], end=...)` | Connect through one or more positioned two-pin components. |
 | `rows_at_pins(rows, side=RIGHT).shared_rail(net)` | Tie positioned branches or a row of bare pins to a shared rail. |
 | `wire(a, b, via=[...])` | Join positioned pins on the same net, with optional orthogonal bends. |
+| `tap(pin, at=None, via=[...])` | Tap a positioned pin onto an existing same-net wire (or rail), forming a T-junction. |
 | `caption(part, "Name", anchor="bottom_left", offset=(-5, -5), align="RIGHT_TOP")` | Move a value or designator relative to the rotated body's bounding box. |
 
 Choose endpoint styles with `label(net)`, `power(net)`, `ground(net)`, or `custom(net, prototype, rotation=90)`. The net's default style uses a conventional power or ground symbol for recognized names and a text label for other nets. [Complete PinGroups example](../examples/spatial_dsl.py)
