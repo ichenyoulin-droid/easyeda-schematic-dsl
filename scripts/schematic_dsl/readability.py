@@ -32,6 +32,8 @@ def report_layout(sheet_name, metrics):
             measurement = f"H {info['horizontal']:g}, V {info['vertical']:g}, cost {info['cost_p']:g} P"
         print(f"Layout warning [{rule}] {sheet_name} {' / '.join(item['objects'])} {item['net'] or ''}: {measurement} at {item['points']}",
               file=sys.stderr)
+    if metrics["warnings"]:
+        print("Layout review: 若出现成组长线或大块留白，必须重新试排并复测布局，禁止直接交付。", file=sys.stderr)
     report = {key: value for key, value in metrics.items() if key != "warnings"}
     report["warning_count"] = len(metrics["warnings"])
     return report
